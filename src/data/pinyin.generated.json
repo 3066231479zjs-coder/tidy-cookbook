@@ -510,5 +510,13 @@
   "128": {
     "pinyin": "congyouji",
     "initials": "cyj"
+  },
+  "129": {
+    "pinyin": "xiaochaoji",
+    "initials": "xcj"
+  },
+  "130": {
+    "pinyin": "huangshancaifan",
+    "initials": "hscf"
   }
 }
