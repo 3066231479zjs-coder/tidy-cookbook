@@ -23,6 +23,7 @@ import { ui } from "@/lib/ui";
 import { haptic } from "@/lib/utils";
 import { useGuard } from "@/lib/use-guard";
 import { MealPicker, type MealPick } from "./meal-picker";
+import { useDuo, useDuoPeople } from "@/lib/duo-store";
 
 export type OrderConfirmSheetProps = {
   open: boolean;
@@ -68,6 +69,12 @@ export function OrderConfirmSheet({
   );
 
   const [loading, setLoading] = useState(false);
+  const dishNotes = useDuo((s) => s.dishNotes);
+  const mealNote = useDuo((s) => s.mealNote);
+  const setMealNote = useDuo((s) => s.setMealNote);
+  const saveOrderNotes = useDuo((s) => s.saveOrderNotes);
+  const notify = useDuo((s) => s.notify);
+  const { me: duoMe, partner, cook } = useDuoPeople();
 
   const totalLines = snapshot.length;
 
@@ -102,6 +109,15 @@ export function OrderConfirmSheet({
 
       if (ack.ok) {
         haptic(25);
+        // 双人版：备注随订单保存，下单自动通知做饭的人
+        if (ack.mealId) saveOrderNotes(ack.mealId);
+        notify({
+          to: partner.id,
+          from: duoMe.name,
+          title: `${duoMe.name} 下单啦，${pickText}交给你`,
+          body: `${snapshot.map((i) => i.name + (dishNotes[i.dishId] ? `（${dishNotes[i.dishId]}）` : "")).join("、")}${mealNote ? `；整单备注：${mealNote}` : ""}`,
+          tab: "prep",
+        });
         toast(`已下单 · ${pickText}`);
         onOpenChange(false);
         onPlaced({
@@ -159,6 +175,23 @@ export function OrderConfirmSheet({
             <p className="mt-4 text-[11px] text-ink-3">
               本次下单 <span className="tabular-nums text-ink-2">{totalLines}</span> 道菜
             </p>
+
+            {(snapshot.some((i) => dishNotes[i.dishId]) || true) && (
+              <div className="mt-3 rounded-card border border-line bg-card px-3.5 py-3">
+                <p className="text-[11px] tracking-[0.15em] text-ink-3">备注 · {cook.name} 做饭时能看到</p>
+                {snapshot.filter((i) => dishNotes[i.dishId]).map((i) => (
+                  <p key={i.dishId} className="mt-1.5 text-[12.5px] text-ink-2">
+                    {i.name}：<span className="text-chili">{dishNotes[i.dishId]}</span>
+                  </p>
+                ))}
+                <input
+                  value={mealNote}
+                  onChange={(e) => setMealNote(e.target.value)}
+                  placeholder="整单备注，如今晚晚点吃、配米饭"
+                  className="mt-2 w-full rounded-full border border-line bg-paper px-3.5 py-2 text-[12.5px] text-ink outline-none placeholder:text-ink-3"
+                />
+              </div>
+            )}
 
             {/* 菜品摘要：一行，点开看完整清单 */}
             <button
@@ -240,7 +273,7 @@ export function OrderConfirmSheet({
               onClick={handleConfirm}
               className={ui.primary}
             >
-              {!isOnline ? "离线中" : loading ? "正在下单…" : `下单 · ${pickText}`}
+              {!isOnline ? "离线中" : loading ? "正在下单…" : `确认下单 · ${pickText}`}
             </button>
           </div>
         </Drawer.Content>

@@ -39,8 +39,15 @@ export function normalizeDishId(id: string): string {
   return LEGACY[id] ?? id;
 }
 
+/** 双人版自定义菜 / 编辑覆盖：duo-store 在 rehydrate 与增删改时注册进来 */
+const customById = new Map<string, Dish>();
+export function registerCustomDishes(list: Dish[]) {
+  customById.clear();
+  for (const d of list) customById.set(d.id, d);
+}
+
 export function getDish(id: string): Dish | undefined {
-  return dishById.get(normalizeDishId(id));
+  return customById.get(id) ?? dishById.get(normalizeDishId(id));
 }
 
 export const SUB_NAME: Record<SubId, string> = Object.fromEntries(

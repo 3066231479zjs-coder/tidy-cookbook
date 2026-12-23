@@ -48,22 +48,7 @@ export function AddButton({
     setQty(dish.id, qty - 1);
   }, 150);
 
-  if (qty === 0) {
-    return (
-      <button
-        type="button"
-        aria-label={`加入${dish.name}`}
-        onClick={onAdd}
-        className={cn(
-          "grid size-[26px] place-items-center rounded-full border border-line-2 bg-card text-ink-2 transition active:scale-90",
-          className,
-        )}
-      >
-        <Plus size={14} weight="bold" />
-      </button>
-    );
-  }
-
+  // 双人版：份数 -/+ 常驻，未点显示 0，减号禁用
   return (
     <div
       className={cn(
@@ -74,8 +59,9 @@ export function AddButton({
       <button
         type="button"
         aria-label="减少"
+        disabled={qty === 0}
         onClick={onSub}
-        className="grid size-[20px] place-items-center rounded-full text-accent transition active:scale-90"
+        className="grid size-[24px] place-items-center rounded-full text-accent transition active:scale-90 disabled:opacity-30"
       >
         <Minus size={12} weight="bold" />
       </button>
@@ -86,7 +72,7 @@ export function AddButton({
         type="button"
         aria-label="增加"
         onClick={onAdd}
-        className="grid size-[20px] place-items-center rounded-full text-accent transition active:scale-90"
+        className="grid size-[24px] place-items-center rounded-full bg-accent text-white transition active:scale-90"
       >
         <Plus size={12} weight="bold" />
       </button>

@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { normalizeDishId } from "@/data/dishes";
 import { useAuth } from "./auth-store";
+import { useDuo } from "./duo-store";
 import { mealDayOf } from "./meal-time";
 import type { BoughtMark, CartItem, CartOp, Meal, MealItem, RequestOp, Snapshot } from "./protocol";
 
@@ -126,6 +127,8 @@ export const useCart = create<CartState>()(
           const cur = s.items.find((i) => i.dishId === dishId)?.qty ?? 0;
           const next = cur + qty;
           const me = useAuth.getState().me;
+          const duo = useDuo.getState();
+          const duoName = duo.members.find((m) => m.id === (duo.myId ?? "a"))?.name;
           set({
             items: cur
               ? s.items.map((i) => (i.dishId === dishId ? { ...i, qty: next } : i))
@@ -136,7 +139,7 @@ export const useCart = create<CartState>()(
                     qty: next,
                     addedAt: Date.now(),
                     addedById: me?.id ?? null,
-                    addedBy: me?.displayName ?? null,
+                    addedBy: duoName ?? me?.displayName ?? null,
                   },
                 ],
           });

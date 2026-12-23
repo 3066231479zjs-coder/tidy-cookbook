@@ -17,11 +17,13 @@ import { cn, haptic } from "@/lib/utils";
 import { MealTicket } from "./meal-ticket";
 import { ShoppingList, useShoppingData } from "./shopping-list";
 import { SwipePanels, usePager, type Pager } from "./swipe-panels";
+import { DuoCookBoard } from "./duo-cook";
+import { DuoInventory } from "./duo-inventory";
 
 /** 日期胶囊里「全部」的值 */
 const ALL = "all";
 
-const SEGS: PrepSeg[] = ["dishes", "shop"];
+const SEGS: PrepSeg[] = ["dishes", "shop", "stock"];
 
 /**
  * 备菜页：就餐日期 >= 今天的订单。两个并排的视图——菜品（一餐一组）和买菜清单，
@@ -64,9 +66,10 @@ export function PrepView() {
         <header>
           <h1 className="font-display text-[22px] tracking-wider text-ink">备菜</h1>
         </header>
-        <div className="flex flex-1 items-center justify-center pb-16">
+        <div className="flex flex-1 items-center justify-center pb-8">
           <Empty />
         </div>
+        <div className="px-4 pb-8"><DuoInventory /></div>
       </div>
     );
   }
@@ -105,6 +108,7 @@ export function PrepView() {
               Icon: prepTabIcon.shopping,
               badge: shop.total > 0 ? `${shop.done}/${shop.total}` : undefined,
             },
+            { text: "库存", Icon: prepTabIcon.stock },
           ]}
         />
         {days.length > 1 && (
@@ -151,6 +155,9 @@ export function PrepView() {
           <div key="shop" className="px-4 pt-3 pb-8">
             <ShoppingList meals={shown} />
           </div>,
+          <div key="stock" className="px-4 pt-3 pb-8">
+            <DuoInventory />
+          </div>,
         ]}
       />
     </div>
@@ -171,7 +178,7 @@ function PrepSegmented({
 }) {
   // 手势拖过一半时文字就切到新页的强调态，不必等松手
   const [near, setNear] = useState(index);
-  useMotionValueEvent(pager.pos, "change", (v) => setNear(v >= 0.5 ? 1 : 0));
+  useMotionValueEvent(pager.pos, "change", (v) => setNear(Math.max(0, Math.min(2, Math.round(v)))));
   // 滑块宽度 = 一格宽，平移 pos × 自身宽度
   const thumbX = useTransform(pager.pos, (p) => `${p * 100}%`);
 
@@ -180,12 +187,12 @@ function PrepSegmented({
       <div
         role="tablist"
         aria-label="备菜视图"
-        className="relative grid h-9 grid-cols-2 rounded-[10px] bg-paper-2 p-0.5"
+        className="relative grid h-9 grid-cols-3 rounded-[10px] bg-paper-2 p-0.5"
       >
         <motion.div
           aria-hidden
           style={{ x: thumbX }}
-          className="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-lg bg-card shadow-2xs"
+          className="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(33.333%-2px)] rounded-lg bg-card shadow-2xs"
         />
         {items.map((it, i) => (
           <button
@@ -215,6 +222,7 @@ function PrepSegmented({
 function DishGroups({ meals }: { meals: Meal[] }) {
   return (
     <div className="flex flex-col gap-3">
+      <DuoCookBoard meals={meals} />
       {meals.map((meal) => (
         <MealTicket
           key={meal.id}

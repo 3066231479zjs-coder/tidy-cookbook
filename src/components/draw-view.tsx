@@ -19,6 +19,7 @@ import { cn, haptic } from "@/lib/utils";
 import { DishThumb } from "./dish-thumb";
 import { Leaderboard } from "./leaderboard";
 import { RatingBadge } from "./rating-badge";
+import { useDuo } from "@/lib/duo-store";
 
 type Filter = "all" | CategoryId;
 
@@ -37,7 +38,11 @@ const HINT_KEY = "tc-swipe-hint";
 const MEAL_DISHES = dishes.filter((d) => !NON_MEAL.has(d.category));
 
 function poolOf(f: Filter): Dish[] {
-  return f === "all" ? MEAL_DISHES : dishes.filter((d) => d.category === f);
+  const { customDishes, hiddenDishIds, deletedDishIds } = useDuo.getState();
+  const map = new Map<string, Dish>(dishes.map((d) => [d.id, d]));
+  for (const d of customDishes) map.set(d.id, d);
+  const all = [...map.values()].filter((d) => !hiddenDishIds.includes(d.id) && !deletedDishIds.includes(d.id));
+  return f === "all" ? all.filter((d) => !NON_MEAL.has(d.category)) : all.filter((d) => d.category === f);
 }
 
 function pickRandomDishes(pool: Dish[], count: number): Dish[] {
@@ -98,8 +103,9 @@ const EXIT_VARIANTS = {
   exit: (dir: number) => ({
     x: dir * 360,
     rotate: dir * 14,
+    rotateY: dir * -38,
     opacity: 0,
-    transition: { duration: 0.24, ease: [0.32, 0.72, 0, 1] as const },
+    transition: { duration: 0.28, ease: [0.32, 0.72, 0, 1] as const },
   }),
 };
 
@@ -129,6 +135,7 @@ function StackedCard({
   const isDraggingRef = useRef(false);
   const x = useMotionValue(0);
   const dragRotate = useTransform(x, [-240, 240], [-10, 10]);
+  const dragRotateY = useTransform(x, [-240, 240], [18, -18]);
   const hintRef = useRef<ReturnType<typeof animate> | null>(null);
 
   const depth = useTransform(pos, (v) => Math.max(0, card.seq - v));
@@ -144,6 +151,7 @@ function StackedCard({
   // 同向阶梯微旋转，绕底边中点：顶边往上甩出来，露在上方的那两条边会带一点倾斜
   const slotRotate = useTransform(depth, [0, 1, 2, 3], [0, 1.2, 2.4, 3.6]);
   const tint = useTransform(depth, [0, 1, 2], [0, 0.55, 0.9]);
+  const blur = useTransform(depth, [0, 1, 2], ["blur(0px)", "blur(1.5px)", "blur(3px)"]);
   const appear = useTransform(depth, [2, 3], [1, 0]);
 
   useEffect(() => {
@@ -202,6 +210,8 @@ function StackedCard({
         top: PEEK * 2,
         x,
         rotate: isTop ? dragRotate : 0,
+        rotateY: isTop ? dragRotateY : 0,
+        transformPerspective: 900,
         transformOrigin: "50% 100%",
         // 层级按入队顺序（seq 越小越靠上），不按数组下标：
         // 否则飞出中的牌和新顶牌下标都是 0、层级相同，飞出的那张会被下一张盖住、像突然消失
@@ -211,7 +221,7 @@ function StackedCard({
       }}
     >
       <motion.div
-        style={{ scale, y, rotate: slotRotate, opacity: appear, transformOrigin: "50% 100%" }}
+        style={{ scale, y, rotate: slotRotate, opacity: appear, filter: blur, transformOrigin: "50% 100%" }}
         className={cn(
           "relative flex h-full flex-col overflow-hidden rounded-2xl border bg-card text-left",
           isTop

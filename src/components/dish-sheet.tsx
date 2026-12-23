@@ -16,6 +16,7 @@ import { haptic } from "@/lib/utils";
 import { useGuard } from "@/lib/use-guard";
 import { customLabel } from "./dish-action";
 import { DishThumb } from "./dish-thumb";
+import { DishEditor } from "./duo-dish-editor";
 
 export function DishSheet() {
   const dishId = useDishSheet((s) => s.dishId);
@@ -37,6 +38,7 @@ export function DishSheet() {
   const openCustom = useCustomModal((s) => s.open);
   const add = useCart((s) => s.add);
   const [n, setN] = useState(1);
+  const [editing, setEditing] = useState(false);
 
   const dish = dishId ? getDish(dishId) : undefined;
   const isCustomizable = dishId ? !!CUSTOM_CONFIGS[dishId] : false;
@@ -97,6 +99,14 @@ export function DishSheet() {
                     <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-2">
                       {dish.desc}
                     </p>
+                    {/* 双人版：编辑入口只在详情页，卡片上没有铅笔图标 */}
+                    <button
+                      type="button"
+                      onClick={() => setEditing(true)}
+                      className="mt-2 rounded-full border border-line bg-card px-3.5 py-1.5 text-[12px] font-medium text-ink-2 active:scale-95"
+                    >
+                      编辑菜品
+                    </button>
                   </div>
                 </div>
 
@@ -252,6 +262,7 @@ export function DishSheet() {
           )}
         </Drawer.Content>
       </Drawer.Portal>
+      {editing && dish && <DishEditor dish={dish} onClose={() => setEditing(false)} />}
     </Drawer.Root>
   );
 }

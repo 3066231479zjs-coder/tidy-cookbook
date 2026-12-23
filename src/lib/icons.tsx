@@ -30,6 +30,7 @@ import {
   Sparkle,
   Shrimp,
   Storefront,
+  Package,
   SunHorizon,
   type Icon,
 } from "@phosphor-icons/react";
@@ -85,6 +86,7 @@ export const tabIcon = {
 export const prepTabIcon = {
   dishes: BowlFood,
   shopping: Basket,
+  stock: Package,
 } satisfies Record<string, Icon>;
 
 export const metaIcon = {

@@ -171,3 +171,16 @@
   margin-right: 4px !important;
 }
 
+
+/* ── 双人版：咱们家俯视图动效 ── */
+@keyframes duo-steam { 0%{transform:translateY(6px) scaleY(.7);opacity:0} 40%{opacity:.9} 100%{transform:translateY(-18px) scaleY(1.15);opacity:0} }
+@keyframes duo-glow { 0%,100%{opacity:.45} 50%{opacity:.85} }
+@keyframes duo-heart { 0%{transform:translateY(6px);opacity:0} 35%{opacity:1} 100%{transform:translateY(-20px);opacity:0} }
+@keyframes duo-zzz { 0%{transform:translate(0,4px);opacity:0} 40%{opacity:.9} 100%{transform:translate(8px,-14px);opacity:0} }
+@keyframes duo-sun { 0%,100%{opacity:.25;transform:rotate(0deg)} 50%{opacity:.45;transform:rotate(2deg)} }
+.duo-steam{animation:duo-steam 2.2s ease-in-out infinite}
+.duo-glow{animation:duo-glow 3s ease-in-out infinite}
+.duo-heart{animation:duo-heart 2.6s ease-in-out infinite}
+.duo-zzz{animation:duo-zzz 3s ease-in-out infinite}
+.duo-sun{animation:duo-sun 6s ease-in-out infinite;transform-origin:top right}
+@media (prefers-reduced-motion: reduce){.duo-steam,.duo-glow,.duo-heart,.duo-zzz,.duo-sun{animation:none}}

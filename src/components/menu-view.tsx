@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MagnifyingGlass, X } from "@phosphor-icons/react";
+import { CaretDown, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
 import { glideScroll, windowScroller } from "@/lib/glide-scroll";
 import { useDishRatings } from "@/lib/dish-rating-store";
 import { catIcon } from "@/lib/icons";
@@ -17,10 +17,33 @@ import {
   scheduleIdlePreload,
 } from "@/lib/images";
 import { DishCard } from "./dish-card";
+import { DishEditor } from "./duo-dish-editor";
+import { useDuo } from "@/lib/duo-store";
+import type { Dish } from "@/data/types";
 
 
 export function MenuView() {
   const [q, setQ] = useState("");
+  const [openCat, setOpenCat] = useState<string | null>(categories[0].id);
+  const [adding, setAdding] = useState(false);
+  const customDishes = useDuo((s) => s.customDishes);
+  const hiddenDishIds = useDuo((s) => s.hiddenDishIds);
+  const deletedDishIds = useDuo((s) => s.deletedDishIds);
+  const setDishHidden = useDuo((s) => s.setDishHidden);
+  // 双人版菜品合并：内置 + 自定义/编辑覆盖 - 下架 - 删除
+  const allDishes = useMemo(() => {
+    const map = new Map<string, Dish>(dishes.map((d) => [d.id, d]));
+    for (const d of customDishes) map.set(d.id, d);
+    return [...map.values()].filter((d) => !hiddenDishIds.includes(d.id) && !deletedDishIds.includes(d.id));
+  }, [customDishes, hiddenDishIds, deletedDishIds]);
+  const hiddenDishes = useMemo(
+    () => [...dishes, ...customDishes].filter((d, i, arr) => hiddenDishIds.includes(d.id) && arr.findIndex((x) => x.id === d.id) === i),
+    [customDishes, hiddenDishIds],
+  );
+  const liveSections = useMemo(
+    () => sections.map((s) => ({ ...s, dishes: allDishes.filter((d) => d.sub === s.key) })).filter((s) => s.dishes.length > 0),
+    [allDishes],
+  );
   const [active, setActive] = useState<SubId>(sections[0].key as SubId);
   const searching = q.trim().length > 0;
 
@@ -47,7 +70,7 @@ export function MenuView() {
     void refreshRatings();
   }, [refreshRatings]);
 
-  const results = useMemo(() => (searching ? searchDishes(dishes, q) : []), [q, searching]);
+  const results = useMemo(() => (searching ? searchDishes(allDishes, q) : []), [q, searching, allDishes]);
 
   /** 吸顶搜索栏高度：跳转落点和滚动高亮共用同一条基准线 */
   const headerH = () => headerRef.current?.offsetHeight ?? 0;
@@ -170,15 +193,21 @@ export function MenuView() {
                   {/* 一级分类：点击跳到它的第一个小类 */}
                   <button
                     type="button"
-                    onClick={() => c.subs[0] && jump(c.subs[0].id)}
-                    className="flex w-full items-center justify-center gap-1 px-1 pt-3 pb-1.5 whitespace-nowrap active:opacity-60"
+                    aria-expanded={openCat === c.id}
+                    onClick={() => {
+                      const next = openCat === c.id ? null : c.id;
+                      setOpenCat(next);
+                      if (next && c.subs[0]) jump(c.subs[0].id);
+                    }}
+                    className="flex w-full items-center justify-center gap-0.5 px-1 pt-3 pb-1.5 whitespace-nowrap active:opacity-60"
                   >
                     <Icon size={11} weight="fill" color={t.hex} style={{ opacity: 0.6 }} />
-                    <span className="text-[9.5px] tracking-[0.15em] text-ink-3">
+                    <span className="text-[10.5px] font-medium tracking-[0.1em] text-ink-2">
                       {c.name}
                     </span>
+                    <CaretDown size={10} className={cn("text-ink-3 transition-transform", openCat === c.id && "rotate-180")} />
                   </button>
-                  {c.subs.map((s) => {
+                  {openCat === c.id && c.subs.map((s) => {
                     const on = active === s.id && !searching;
                     const picked = pickedBySub.get(s.id) ?? 0;
                     return (
@@ -239,6 +268,13 @@ export function MenuView() {
                 </button>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="mt-2 flex w-full items-center justify-center gap-1 rounded-full border border-dashed border-accent/50 py-2 text-[12.5px] font-medium text-accent active:scale-[0.98]"
+            >
+              <Plus size={14} weight="bold" /> 新增菜品
+            </button>
           </div>
 
           {searching ? (
@@ -259,7 +295,7 @@ export function MenuView() {
             </div>
           ) : (
             <div className="px-3.5 pb-[50vh]">
-              {sections.map((s) => (
+              {liveSections.map((s) => (
                 <section
                   key={s.key}
                   id={`sec-${s.key}`}
@@ -288,10 +324,26 @@ export function MenuView() {
                   </div>
                 </section>
               ))}
+              {hiddenDishes.length > 0 && (
+                <div className="pt-6">
+                  <p className="mb-2 text-[11px] tracking-[0.2em] text-ink-3">已下架 {hiddenDishes.length}</p>
+                  <div className="space-y-2">
+                    {hiddenDishes.map((d) => (
+                      <div key={d.id} className="flex items-center gap-2 rounded-card border border-line bg-card px-3 py-2.5 opacity-70">
+                        <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink-2">{d.name}</span>
+                        <button type="button" onClick={() => setDishHidden(d.id, false)} className="shrink-0 rounded-full bg-accent px-3 py-1 text-[11.5px] font-medium text-white active:scale-95">
+                          恢复上架
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
       </div>
+      {adding && <DishEditor dish={null} onClose={() => setAdding(false)} />}
     </div>
   );
 }

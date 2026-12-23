@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type PrepSeg = "dishes" | "shop";
+export type PrepSeg = "dishes" | "shop" | "stock";
 
 type PrepUi = {
   /** 备菜页上次停在哪个分段，下次打开接着用 */

@@ -1,4 +1,4 @@
-import { dishById } from "@/data/dishes";
+import { getDish } from "@/data/dishes";
 import type { Dish, IngredientGroup } from "@/data/types";
 import type { BoughtMark, Meal } from "./protocol";
 
@@ -46,7 +46,7 @@ export function buildMealShoppingList(
   const rows: { dish: Dish; qty: number; mealId: string }[] = [];
   for (const m of meals) {
     for (const it of m.items) {
-      const dish = dishById.get(it.dishId);
+      const dish = getDish(it.dishId);
       if (dish) rows.push({ dish, qty: it.qty, mealId: m.id });
     }
   }

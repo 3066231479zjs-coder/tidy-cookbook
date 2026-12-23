@@ -32,6 +32,7 @@ import { useCustomModal } from "@/lib/custom-modal-store";
 import { OrderConfirmSheet } from "./order-confirm-sheet";
 import { mealDayOf, mealTitle, type Slot } from "@/lib/meal-time";
 import { canDelete, useAuth } from "@/lib/auth-store";
+import { TASTE_TAGS, useDuo, useDuoPeople } from "@/lib/duo-store";
 
 export function CartView() {
   const items = useCart((s) => s.items);
@@ -59,6 +60,14 @@ export function CartView() {
   } | null>(null);
 
   const removeOne = useCart((s) => s.remove);
+  const dishNotes = useDuo((s) => s.dishNotes);
+  const setDishNote = useDuo((s) => s.setDishNote);
+  const mealNote = useDuo((s) => s.mealNote);
+  const setMealNote = useDuo((s) => s.setMealNote);
+  const notify = useDuo((s) => s.notify);
+  const cookMarks = useDuo((s) => s.cookMarks);
+  const { me: duoMe, partner, cook } = useDuoPeople();
+  const [noteFor, setNoteFor] = useState<string | null>(null);
   const setActiveTab = useTabs((s) => s.setActiveTab);
 
   const rows = items
@@ -248,6 +257,37 @@ export function CartView() {
         )}
       </header>
 
+      {/* 双人版：提醒只留这一个；最近一餐的出餐进度点菜人也能看 */}
+      <div className="mt-4 flex items-center gap-3 rounded-card border border-line bg-card px-3.5 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] text-ink">{duoMe.name} 点菜 · {cook.name} 做饭</p>
+          {meals[0] && (
+            <p className="mt-0.5 text-[11.5px] text-ink-3">
+              {mealTitle(meals[0].mealDate, meals[0].slot, today)} 已出餐{" "}
+              {meals[0].items.filter((i) => cookMarks[`${meals[0].id}:${i.dishId}`]?.status === "served").length}
+              /{meals[0].items.length}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            notify({
+              to: partner.id,
+              from: duoMe.name,
+              title: `${duoMe.name} 提醒你看点菜单`,
+              body: `点了 ${rows.length} 道：${rows.map((r) => r.dish.name).join("、")}${mealNote ? `；整单备注：${mealNote}` : ""}`,
+              tab: "cart",
+            });
+            haptic(10);
+            toast(`已提醒 ${partner.name}`);
+          }}
+          className="shrink-0 rounded-full border border-chili/40 px-4 py-2 text-[12.5px] font-medium text-chili active:scale-95"
+        >
+          提醒 {partner.name}
+        </button>
+      </div>
+
       <div className="mt-4 space-y-5 pb-36">
         {byCat.map((g) => (
           <section key={g.cat}>
@@ -341,8 +381,45 @@ export function CartView() {
                         {item.addedBy && (
                           <p className="mt-0.5 flex items-center gap-1 text-[10.5px] text-ink-3">
                             <Avatar name={formatPersonName(item.addedBy)} />
-                            <span className="truncate">{formatPersonName(item.addedBy)}</span>
+                            <span className="truncate">{formatPersonName(item.addedBy)} 点的</span>
                           </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setNoteFor(noteFor === dish.id ? null : dish.id); }}
+                          className="mt-1 text-[11px] font-medium text-chili active:opacity-70"
+                        >
+                          {dishNotes[dish.id] ? `备注：${dishNotes[dish.id]}` : "＋ 口味备注"}
+                        </button>
+                        {noteFor === dish.id && (
+                          <span className="mt-1.5 block" onClick={(e) => e.stopPropagation()}>
+                            <span className="flex flex-wrap gap-1">
+                              {TASTE_TAGS.map((t) => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => {
+                                    const cur = dishNotes[dish.id] ?? "";
+                                    setDishNote(dish.id, cur.includes(t) ? cur.replace(t, "").replace(/^[、,\s]+|[、,\s]+$/g, "") : [cur, t].filter(Boolean).join("、"));
+                                  }}
+                                  className={cn(
+                                    "rounded-full px-2.5 py-1 text-[11px] active:scale-95",
+                                    (dishNotes[dish.id] ?? "").includes(t)
+                                      ? "bg-chili font-medium text-white"
+                                      : "border border-line bg-paper text-ink-2",
+                                  )}
+                                >
+                                  {t}
+                                </button>
+                              ))}
+                            </span>
+                            <input
+                              value={dishNotes[dish.id] ?? ""}
+                              onChange={(e) => setDishNote(dish.id, e.target.value)}
+                              placeholder="手写备注，如多放醋、不要香菜"
+                              className="mt-1.5 w-full rounded-full border border-line bg-paper px-3 py-1.5 text-[12px] text-ink outline-none placeholder:text-ink-3"
+                            />
+                          </span>
                         )}
                       </div>
                       {selecting ? (
@@ -361,7 +438,17 @@ export function CartView() {
         ))}
       </div>
 
-      {/* 底部操作条 */}
+      <div className="pb-36 -mt-32 px-0">
+        <label className="block text-[12px] text-ink-3">整单备注</label>
+        <input
+          value={mealNote}
+          onChange={(e) => setMealNote(e.target.value)}
+          placeholder="如今晚晚点吃、配米饭"
+          className="mt-1.5 w-full rounded-full border border-line bg-card px-4 py-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3"
+        />
+      </div>
+
+      {/* 底部操作条：继续点菜 / 确认下单，提醒只在上方卡片里一个 */}
       <div
         className="fixed inset-x-0 bottom-14 z-30 mx-auto max-w-[520px] border-t border-line bg-paper/92 px-4 py-3 backdrop-blur-lg"
         style={{ marginBottom: "env(safe-area-inset-bottom)" }}
@@ -413,14 +500,24 @@ export function CartView() {
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={openOrderConfirm}
-            className={ui.primary}
-          >
-            <CookingPot size={17} weight="regular" />
-            下单
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => { haptic(6); setActiveTab("menu"); }}
+              className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full border border-line bg-card text-[13.5px] text-ink transition active:scale-[0.97]"
+            >
+              <BookOpen size={16} />
+              继续点菜
+            </button>
+            <button
+              type="button"
+              onClick={openOrderConfirm}
+              className="flex h-12 flex-[1.4] items-center justify-center gap-1.5 rounded-full bg-accent text-[14px] font-medium text-white transition active:scale-[0.97]"
+            >
+              <CookingPot size={17} weight="regular" />
+              确认下单
+            </button>
+          </div>
         )}
       </div>
 

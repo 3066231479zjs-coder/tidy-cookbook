@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Check, CopySimple, Minus } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { buy } from "@/lib/meal-actions";
@@ -10,6 +10,22 @@ import { useCart } from "@/lib/store";
 import { useGuard } from "@/lib/use-guard";
 import { cn, haptic } from "@/lib/utils";
 import { GroupCard, GroupRow } from "./grouped-list";
+import { normalizeUnit, useDuo } from "@/lib/duo-store";
+
+/** 双人版：买菜清单先对齐库存。够的进「家里有」，不够的只列缺口并提示已有量 */
+export type Aligned = { enough: boolean; have: number; gap: number; unit: string; need: number };
+export function alignWithInventory(
+  item: MealShopItem,
+  inventory: { name: string; qty: number; unit: string }[],
+): Aligned | null {
+  const m = item.amount.match(/^([\d.]+)\s*(\S+)$/);
+  if (!m) return null;
+  const { base, factor } = normalizeUnit(m[2]);
+  const need = Number(m[1]) * factor;
+  const inv = inventory.find((i) => i.name === item.name && normalizeUnit(i.unit).base === base);
+  const have = inv ? inv.qty * normalizeUnit(inv.unit).factor : 0;
+  return { enough: have >= need, have, gap: Math.max(0, need - have), unit: base, need };
+}
 
 /**
  * 买菜清单的数据：主料 / 辅料 / 调料一视同仁，都能勾选、都计进度。
@@ -41,7 +57,15 @@ export function ShoppingList({ meals }: { meals: Meal[] }) {
   // 所有订单加起来只有一道菜时，记下它（行内就不再逐行写菜名）
   const dishIds = new Set(meals.flatMap((m) => m.items.map((i) => i.dishId)));
   const singleDish = dishIds.size === 1 ? [...dishIds][0] : null;
-  const { groups, buyGroups, total, bought } = useShoppingData(meals);
+  const { groups, bought } = useShoppingData(meals);
+  const inventory = useDuo((s) => s.inventory);
+  const addBought = useDuo((s) => s.addBoughtToInventory);
+  const [showHave, setShowHave] = useState(false);
+  const aligned = new Map(groups.flatMap((g) => g.items.map((i) => [i.name, alignWithInventory(i, inventory)] as const)));
+  const haveItems = groups.flatMap((g) => g.items).filter((i) => aligned.get(i.name)?.enough);
+  const buyGroups = groups
+    .map((g) => ({ ...g, items: g.items.filter((i) => !aligned.get(i.name)?.enough) }))
+    .filter((g) => g.items.length > 0);
 
   const copy = useGuard(async () => {
     const text = groups
@@ -76,12 +100,13 @@ export function ShoppingList({ meals }: { meals: Meal[] }) {
   }
 
   const done = buyGroups.reduce((n, g) => n + g.items.filter(checked).length, 0);
-  const allDone = total > 0 && done >= total;
+  const buyTotal = buyGroups.reduce((n, g) => n + g.items.length, 0);
+  const allDone = buyTotal > 0 && done >= buyTotal;
 
   return (
     <div>
       {/* 进度 */}
-      {total > 0 && (
+      {buyTotal > 0 && (
         <div className="mb-4 px-1">
           <div className="mb-2 flex items-center justify-between gap-3">
             <p className="flex h-5 items-center gap-1.5 text-[12.5px] text-ink-2">
@@ -93,7 +118,7 @@ export function ShoppingList({ meals }: { meals: Meal[] }) {
               ) : (
                 <>
                   已买 <span className="tabular-nums text-ink">{done}</span> /{" "}
-                  <span className="tabular-nums">{total}</span>
+                  <span className="tabular-nums">{buyTotal}</span>
                 </>
               )}
             </p>
@@ -110,13 +135,13 @@ export function ShoppingList({ meals }: { meals: Meal[] }) {
             role="progressbar"
             aria-label="买菜进度"
             aria-valuemin={0}
-            aria-valuemax={total}
+            aria-valuemax={buyTotal}
             aria-valuenow={done}
             className="h-1 overflow-hidden rounded-full bg-paper-2"
           >
             <div
               className="h-full rounded-full bg-accent transition-[width] duration-300"
-              style={{ width: `${(done / total) * 100}%` }}
+              style={{ width: `${buyTotal ? (done / buyTotal) * 100 : 0}%` }}
             />
           </div>
         </div>
@@ -144,6 +169,11 @@ export function ShoppingList({ meals }: { meals: Meal[] }) {
                     on={checked(it)}
                     onToggle={toggle}
                     showSource={singleDish === null}
+                    aligned={aligned.get(it.name) ?? null}
+                    onAddToInventory={() => {
+                      const a = aligned.get(it.name);
+                      if (a) { addBought(it.name, a.gap, a.unit); toast(`已加入库存 · ${it.name} ${a.gap}${a.unit}`); }
+                    }}
                   />
                 ))}
               </GroupCard>
@@ -151,6 +181,39 @@ export function ShoppingList({ meals }: { meals: Meal[] }) {
           );
         })}
 
+        {haveItems.length > 0 && (
+          <section>
+            <button
+              type="button"
+              onClick={() => setShowHave((v) => !v)}
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3.5 text-left active:bg-paper-2"
+            >
+              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-white">
+                <Check size={11} weight="bold" />
+              </span>
+              <span className="flex-1 font-display text-[16px] tracking-wider text-ink">家里有</span>
+              <span className="text-[11px] tabular-nums text-ink-3">{haveItems.length} 样不用买 · {showHave ? "收起" : "展开"}</span>
+            </button>
+            {showHave && (
+              <GroupCard>
+                {haveItems.map((it, idx) => {
+                  const a = aligned.get(it.name)!;
+                  return (
+                    <GroupRow key={it.name} last={idx === haveItems.length - 1} inset={ROW_INSET}>
+                      <div className="flex min-h-12 w-full items-center gap-2.5 px-3.5 py-2.5">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14.5px] text-ink-3">{it.name}</span>
+                          <span className="block text-[11.5px] text-ink-3">需要 {a.need}{a.unit}，家里有 {a.have}{a.unit}</span>
+                        </span>
+                        <span className="shrink-0 text-[12px] text-accent">够了</span>
+                      </div>
+                    </GroupRow>
+                  );
+                })}
+              </GroupCard>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );
@@ -162,6 +225,8 @@ function ShopRow({
   on,
   onToggle,
   showSource,
+  aligned,
+  onAddToInventory,
 }: {
   item: MealShopItem;
   last: boolean;
@@ -169,6 +234,8 @@ function ShopRow({
   onToggle: (item: MealShopItem, on: boolean) => void;
   /** 清单只来自一道菜时不必每行重复写菜名 */
   showSource: boolean;
+  aligned?: Aligned | null;
+  onAddToInventory?: () => void;
 }) {
   // 食材下面一行小字写用在哪几道菜（参考 iOS 提醒事项的副标题），不用点开
   const source =
@@ -205,11 +272,25 @@ function ShopRow({
           {showSource && source && (
             <span className="mt-0.5 block truncate text-[11.5px] leading-snug text-ink-3">{source}</span>
           )}
+          {aligned && aligned.have > 0 && (
+            <span className="mt-0.5 block text-[11.5px] leading-snug text-accent">
+              家里有 {aligned.have}{aligned.unit}，只差 {aligned.gap}{aligned.unit}
+            </span>
+          )}
         </span>
         <span className={cn("shrink-0 text-[12px] tabular-nums", on ? "text-line-2" : "text-ink-2")}>
-          {item.amount}
+          {aligned && aligned.have > 0 ? `买 ${aligned.gap}${aligned.unit}` : item.amount}
         </span>
       </button>
+      {on && aligned && aligned.gap > 0 && onAddToInventory && (
+        <button
+          type="button"
+          onClick={onAddToInventory}
+          className="mx-3.5 mb-2.5 rounded-full border border-accent/40 px-3 py-1 text-[11.5px] font-medium text-accent active:scale-95"
+        >
+          买到了，加入库存 {aligned.gap}{aligned.unit}
+        </button>
+      )}
     </GroupRow>
   );
 }
