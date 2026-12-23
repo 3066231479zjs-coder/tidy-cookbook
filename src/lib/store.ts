@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { normalizeDishId } from "@/data/dishes";
 import { useAuth } from "./auth-store";
-import { useDuo } from "./duo-store";
+import { getMyDuoName } from "./duo-store";
 import { mealDayOf } from "./meal-time";
 import type { BoughtMark, CartItem, CartOp, Meal, MealItem, RequestOp, Snapshot } from "./protocol";
 
@@ -127,8 +127,7 @@ export const useCart = create<CartState>()(
           const cur = s.items.find((i) => i.dishId === dishId)?.qty ?? 0;
           const next = cur + qty;
           const me = useAuth.getState().me;
-          const duo = useDuo.getState();
-          const duoName = duo.members.find((m) => m.id === (duo.myId ?? "a"))?.name;
+          const duoName = getMyDuoName();
           set({
             items: cur
               ? s.items.map((i) => (i.dishId === dishId ? { ...i, qty: next } : i))
@@ -144,7 +143,7 @@ export const useCart = create<CartState>()(
                 ],
           });
           // 发绝对值而不是增量：重放时幂等，不会翻倍
-          emit({ type: "set", dishId, qty: next, ts: Date.now() });
+          emit({ type: "set", dishId, qty: next, ts: Date.now(), addedByName: duoName });
         },
 
         setQty: (dishId, qty) => {
@@ -154,7 +153,7 @@ export const useCart = create<CartState>()(
                 ? s.items.filter((i) => i.dishId !== dishId)
                 : s.items.map((i) => (i.dishId === dishId ? { ...i, qty } : i)),
           }));
-          emit({ type: "set", dishId, qty, ts: Date.now() });
+          emit({ type: "set", dishId, qty, ts: Date.now(), addedByName: getMyDuoName() });
         },
 
         remove: (dishId) => {

@@ -24,3 +24,17 @@ export const useDishSheet = create<SheetState>((set) => ({
   },
   close: () => set({ dishId: null, focus: null }),
 }));
+
+type LeaderboardState = {
+  open: boolean;
+  mounted: boolean;
+  show: () => void;
+  hide: () => void;
+};
+
+export const useLeaderboard = create<LeaderboardState>((set) => ({
+  open: false,
+  mounted: false,
+  show: () => set({ mounted: true, open: true }),
+  hide: () => set({ open: false }),
+}));

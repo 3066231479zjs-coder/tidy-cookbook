@@ -60,7 +60,7 @@ export const useMealEdit = create<EditStore>((set) => ({
 export function openMealEdit(meal: Meal): boolean {
   const today = useCart.getState().today;
   if (meal.mealDate < today && !canDelete(useAuth.getState().me)) {
-    toast("以前的订单只有 rui 和 hui 能改");
+    toast("只有厨房成员能改以前的订单");
     return false;
   }
   useMealEdit.getState().open(meal);

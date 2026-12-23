@@ -6,6 +6,7 @@ import { motion } from "motion/react";
 import { categories, dishes } from "@/data/dishes";
 import type { Dish } from "@/data/types";
 import { useDishRatings } from "@/lib/dish-rating-store";
+import { useDuo } from "@/lib/duo-store";
 import { useCart } from "@/lib/store";
 import { useDishSheet } from "@/lib/ui-store";
 import { useBackClose } from "@/lib/use-back-close";
@@ -145,6 +146,17 @@ export function Leaderboard({
   const refreshRatings = useDishRatings((s) => s.refresh);
   const stats = useCart((s) => s.stats);
   const cartKinds = useCart((s) => s.items.length);
+  const customDishes = useDuo((s) => s.customDishes);
+  const hiddenDishIds = useDuo((s) => s.hiddenDishIds);
+  const deletedDishIds = useDuo((s) => s.deletedDishIds);
+
+  const allDishes = useMemo(() => {
+    const map = new Map<string, Dish>(dishes.map((d) => [d.id, d]));
+    for (const d of customDishes) map.set(d.id, d);
+    return [...map.values()].filter(
+      (d) => !hiddenDishIds.includes(d.id) && !deletedDishIds.includes(d.id),
+    );
+  }, [customDishes, hiddenDishIds, deletedDishIds]);
 
   // 排序（评分 / 销量）用顶部胶囊切换；左右横滑切换的是分类
   const [sort, setSort] = useState<Sort>("rating");
@@ -186,9 +198,9 @@ export function Leaderboard({
 
     return cats.map((c) => ({
       ...c,
-      rows: build(c.id === "all" ? dishes : dishes.filter((d) => d.category === c.id), sort),
+      rows: build(c.id === "all" ? allDishes : allDishes.filter((d) => d.category === c.id), sort),
     }));
-  }, [cats, ratings, stats, sort]);
+  }, [cats, ratings, stats, sort, allDishes]);
 
   // 按分类记住滚动位置：切回来还在原处
   const panes = useRef<(HTMLDivElement | null)[]>([]);

@@ -45,11 +45,17 @@
 
   html {
     background: var(--color-paper-2);
-    /* 预留滚动条槽位：否则长页面(菜单/点菜单)出现滚动条时
-       视口变窄 15px，mx-auto 居中的外框和固定底栏会整体左移抖动 */
+    /* 桌面宽屏预留滚动条槽位防居中抖动；手机宽度下取消避免右侧出现深色空条 */
     scrollbar-gutter: stable;
     /* 禁止水平滑动触发浏览器前进/后退历史手势导航 */
     overscroll-behavior-x: none;
+  }
+
+  @media (max-width: 560px) {
+    html {
+      background: var(--color-paper);
+      scrollbar-gutter: auto;
+    }
   }
 
   body {
@@ -172,15 +178,17 @@
 }
 
 
-/* ── 双人版：咱们家俯视图动效 ── */
-@keyframes duo-steam { 0%{transform:translateY(6px) scaleY(.7);opacity:0} 40%{opacity:.9} 100%{transform:translateY(-18px) scaleY(1.15);opacity:0} }
-@keyframes duo-glow { 0%,100%{opacity:.45} 50%{opacity:.85} }
-@keyframes duo-heart { 0%{transform:translateY(6px);opacity:0} 35%{opacity:1} 100%{transform:translateY(-20px);opacity:0} }
-@keyframes duo-zzz { 0%{transform:translate(0,4px);opacity:0} 40%{opacity:.9} 100%{transform:translate(8px,-14px);opacity:0} }
-@keyframes duo-sun { 0%,100%{opacity:.25;transform:rotate(0deg)} 50%{opacity:.45;transform:rotate(2deg)} }
-.duo-steam{animation:duo-steam 2.2s ease-in-out infinite}
+/* ── 双人版：咱们家俯视图动效 & 抽菜盖章动效 ── */
+@keyframes duo-steam { 0%{transform:translateY(6px) scaleY(.7);opacity:0} 40%{opacity:.95} 100%{transform:translateY(-22px) scaleY(1.2);opacity:0} }
+@keyframes duo-steam-idle { 0%{transform:translateY(4px) scaleY(.65);opacity:0} 45%{opacity:.38} 100%{transform:translateY(-12px) scaleY(.95);opacity:0} }
+@keyframes duo-glow { 0%,100%{opacity:.4;transform:scale(.95)} 50%{opacity:.88;transform:scale(1.06)} }
+@keyframes duo-heart { 0%{transform:translateY(6px) scale(.85);opacity:0} 35%{opacity:1;transform:translateY(-4px) scale(1.08)} 100%{transform:translateY(-22px) scale(1);opacity:0} }
+@keyframes duo-zzz { 0%{transform:translate(0,4px) scale(.85);opacity:0} 40%{opacity:.85} 100%{transform:translate(9px,-15px) scale(1.05);opacity:0} }
+@keyframes duo-sun { 0%,100%{opacity:.22;transform:rotate(0deg)} 50%{opacity:.42;transform:rotate(2deg)} }
+.duo-steam{animation:duo-steam 1.7s ease-in-out infinite}
+.duo-steam-idle{animation:duo-steam-idle 3.2s ease-in-out infinite}
 .duo-glow{animation:duo-glow 3s ease-in-out infinite}
-.duo-heart{animation:duo-heart 2.6s ease-in-out infinite}
+.duo-heart{animation:duo-heart 2.4s ease-in-out infinite}
 .duo-zzz{animation:duo-zzz 3s ease-in-out infinite}
 .duo-sun{animation:duo-sun 6s ease-in-out infinite;transform-origin:top right}
-@media (prefers-reduced-motion: reduce){.duo-steam,.duo-glow,.duo-heart,.duo-zzz,.duo-sun{animation:none}}
+@media (prefers-reduced-motion: reduce){.duo-steam,.duo-steam-idle,.duo-glow,.duo-heart,.duo-zzz,.duo-sun{animation:none}}

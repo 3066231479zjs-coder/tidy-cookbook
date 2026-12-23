@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
+import { AnimatePresence } from "motion/react";
 import { getTabFromPath, useTabs } from "@/lib/tab-store";
+import { useLeaderboard } from "@/lib/ui-store";
 import { DrawView } from "./draw-view";
 import { MenuView } from "./menu-view";
 import { CartView } from "./cart-view";
@@ -11,6 +14,7 @@ import { HistoryView } from "./history-view";
 import { DishSheet } from "./dish-sheet";
 import { CustomOptionDrawer } from "./custom-option-drawer";
 import { MealEditSheet } from "./meal-edit-sheet";
+import { Leaderboard } from "./leaderboard";
 
 export function TabsHost() {
   const pathname = usePathname();
@@ -20,14 +24,17 @@ export function TabsHost() {
   const initFromPath = useTabs((s) => s.initFromPath);
   const warmupAllTabs = useTabs((s) => s.warmupAllTabs);
 
-  // 首屏渲染时根据初始 pathname 同步
+  const boardOpen = useLeaderboard((s) => s.open);
+  const boardMounted = useLeaderboard((s) => s.mounted);
+  const hideBoard = useLeaderboard((s) => s.hide);
+  const pendingTab = useRef<"cart" | null>(null);
+
   const [initialPath] = useState(() => pathname);
 
   useEffect(() => {
     initFromPath(initialPath);
   }, [initFromPath, initialPath]);
 
-  // 空闲时静默预热其余 Tab，确保首次点击时零卡顿
   useEffect(() => {
     const runWarmup = () => {
       warmupAllTabs();
@@ -43,7 +50,6 @@ export function TabsHost() {
     }
   }, [warmupAllTabs]);
 
-  // 监听浏览器前进、后退（popstate）
   useEffect(() => {
     const onPopState = () => {
       const tab = getTabFromPath(window.location.pathname);
@@ -92,11 +98,35 @@ export function TabsHost() {
         </div>
       )}
 
-      {/* 全局唯一详情抽屉与自选定制抽屉单例，杜绝多 Tab 视图保活时重叠渲染双层弹窗 */}
+      {/* 全局唯一详情抽屉、自选定制抽屉、订单编辑面板与排行榜 */}
       <DishSheet />
       <CustomOptionDrawer />
-      {/* 订单编辑面板：备菜页和订单页的「修改」共用这一个 */}
       <MealEditSheet />
+
+      {boardMounted &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence
+            onExitComplete={() => {
+              if (pendingTab.current) {
+                const t = pendingTab.current;
+                pendingTab.current = null;
+                setTimeout(() => setActiveTab(t), 150);
+              }
+            }}
+          >
+            {boardOpen && (
+              <Leaderboard
+                onClose={hideBoard}
+                onGoCart={() => {
+                  pendingTab.current = "cart";
+                  hideBoard();
+                }}
+              />
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
     </>
   );
 }

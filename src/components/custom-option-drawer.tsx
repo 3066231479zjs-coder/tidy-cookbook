@@ -259,7 +259,10 @@ function CustomOptionDrawerContent({
           </div>
 
           {/* 确认底栏 */}
-          <div className="border-t border-line bg-card p-4">
+          <div
+            className="shrink-0 border-t border-line bg-card px-4 pt-3"
+            style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 1rem)" }}
+          >
             <button
               type="button"
               onClick={onConfirm}

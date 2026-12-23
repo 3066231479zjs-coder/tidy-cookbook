@@ -61,7 +61,15 @@ def db():
     return c
 
 with LOCK:
-    _c = db(); _c.executescript(SCHEMA); _c.commit(); _c.close()
+    _c = db(); _c.executescript(SCHEMA)
+    for _sql in (
+        "ALTER TABLE cart_item ADD COLUMN added_by_name TEXT",
+        "ALTER TABLE meal ADD COLUMN ordered_by_name TEXT",
+        "ALTER TABLE meal_item ADD COLUMN added_by_name TEXT",
+    ):
+        try: _c.execute(_sql)
+        except sqlite3.OperationalError: pass
+    _c.commit(); _c.close()
 
 def now_ms(): return int(time.time() * 1000)
 def meal_day(ts=None):
@@ -80,7 +88,7 @@ def assemble(c, meal_rows, with_reviews=False):
     if not meal_rows: return []
     ids = [r["id"] for r in meal_rows]; marks = ",".join("?"*len(ids))
     items = {}
-    for r in c.execute(f"""SELECT i.meal_id, i.dish_id, i.qty, i.added_by, u.display_name
+    for r in c.execute(f"""SELECT i.meal_id, i.dish_id, i.qty, i.added_by, COALESCE(i.added_by_name, u.display_name)
         FROM meal_item i LEFT JOIN user u ON u.id=i.added_by WHERE i.meal_id IN ({marks}) ORDER BY i.rowid""", ids):
         items.setdefault(r[0], []).append({"dishId": r[1], "qty": r[2], "addedById": r[3], "addedBy": r[4]})
     reviews = {}
@@ -95,7 +103,7 @@ def assemble(c, meal_rows, with_reviews=False):
             "review": reviews.get(r["id"])})
     return out
 
-MEAL_Q = """SELECT m.*, u.display_name AS ordered_by_name FROM meal m
+MEAL_Q = """SELECT m.*, COALESCE(m.ordered_by_name, u.display_name) AS ordered_by_name FROM meal m
             LEFT JOIN user u ON u.id=m.ordered_by"""
 
 def review_obj(r):
@@ -110,7 +118,7 @@ def review_obj(r):
 def snapshot(c):
     today = meal_day()
     items = [{"dishId": r[0], "qty": r[1], "addedAt": r[2], "addedById": r[3], "addedBy": r[4]}
-             for r in c.execute("""SELECT c.dish_id,c.qty,c.added_at,c.added_by,u.display_name
+             for r in c.execute("""SELECT c.dish_id,c.qty,c.added_at,c.added_by,COALESCE(c.added_by_name,u.display_name)
                  FROM cart_item c LEFT JOIN user u ON u.id=c.added_by WHERE c.kitchen_id='main' ORDER BY c.added_at""")]
     meals = assemble(c, c.execute(MEAL_Q + " WHERE m.kitchen_id='main' AND m.meal_date>=? ORDER BY m.meal_date,m.slot,m.ordered_at,m.id", (today,)).fetchall())
     bought = [{"mealId": r[0], "name": r[1]} for r in c.execute(
@@ -191,8 +199,8 @@ def ingredients_of(dish_ids):
 def read_meal(c, mid):
     row = c.execute("SELECT * FROM meal WHERE id=? AND kitchen_id='main'", (mid,)).fetchone()
     if not row: return None
-    items = [{"dishId": r[0], "qty": r[1], "addedById": r[2]} for r in
-             c.execute("SELECT dish_id,qty,added_by FROM meal_item WHERE meal_id=? ORDER BY rowid", (mid,))]
+    items = [{"dishId": r[0], "qty": r[1], "addedById": r[2], "addedByName": r[3]} for r in
+             c.execute("SELECT dish_id,qty,added_by,added_by_name FROM meal_item WHERE meal_id=? ORDER BY rowid", (mid,))]
     return row, items
 
 def find_slot(c, date, slot, exclude=""):
@@ -223,17 +231,21 @@ def handle_request(c, op, user):
         if not items: return {"ok": False, "code": "invalid", "reason": "没有可下单的菜"}
         if op.get("slot") not in (1, 2, 3, 4) or not is_date(op.get("date")):
             return {"ok": False, "code": "invalid", "reason": "用餐时间不正确"}
+        ordered_by_name = str(op.get("orderedByName") or "").strip()[:32] or None
         target = find_slot(c, op["date"], op["slot"])
         meal_id = target or str(uuid.uuid4())
         if target:
             c.execute("UPDATE meal SET rev=rev+1, updated_at=? WHERE id=?", (now, meal_id))
         else:
-            c.execute("INSERT INTO meal VALUES (?,'main',?,?,?,?,1,?)",
-                      (meal_id, uid, now, op["date"], op["slot"], now))
+            c.execute("INSERT INTO meal (id,kitchen_id,ordered_by,ordered_at,meal_date,slot,rev,updated_at,ordered_by_name) VALUES (?,'main',?,?,?,?,1,?,?)",
+                      (meal_id, uid, now, op["date"], op["slot"], now, ordered_by_name))
         for it in items:
-            c.execute("""INSERT INTO meal_item VALUES (?,?,?,?)
+            crow = c.execute("SELECT added_by, added_by_name FROM cart_item WHERE kitchen_id='main' AND dish_id=?", (it["dishId"],)).fetchone()
+            item_uid = (crow["added_by"] if crow else None) or uid
+            item_name = (crow["added_by_name"] if crow else None) or ordered_by_name
+            c.execute("""INSERT INTO meal_item (meal_id,dish_id,qty,added_by,added_by_name) VALUES (?,?,?,?,?)
                 ON CONFLICT(meal_id,dish_id) DO UPDATE SET qty=qty+excluded.qty""",
-                (meal_id, it["dishId"], it["qty"], uid))
+                (meal_id, it["dishId"], it["qty"], item_uid, item_name))
             c.execute("UPDATE cart_item SET qty=qty-?,updated_at=? WHERE kitchen_id='main' AND dish_id=?",
                       (it["qty"], now, it["dishId"]))
             c.execute("DELETE FROM cart_item WHERE kitchen_id='main' AND dish_id=? AND qty<=0", (it["dishId"],))
@@ -253,6 +265,7 @@ def handle_request(c, op, user):
         if op.get("slot") not in (1, 2, 3, 4) or not is_date(op.get("date")):
             return {"ok": False, "code": "invalid", "reason": "用餐时间不正确"}
         orig_adder = {i["dishId"]: i["addedById"] for i in orig_items}
+        orig_adder_name = {i["dishId"]: i.get("addedByName") for i in orig_items}
         old_qty = {i["dishId"]: i["qty"] for i in orig_items}
         new_qty = {i["dishId"]: i["qty"] for i in items}
         moved = op["date"] != row["meal_date"] or op["slot"] != row["slot"]
@@ -260,33 +273,35 @@ def handle_request(c, op, user):
         final_id = target or row["id"]
         if target:
             for it in items:
-                c.execute("""INSERT INTO meal_item VALUES (?,?,?,?)
+                c.execute("""INSERT INTO meal_item (meal_id,dish_id,qty,added_by,added_by_name) VALUES (?,?,?,?,?)
                     ON CONFLICT(meal_id,dish_id) DO UPDATE SET qty=qty+excluded.qty""",
-                    (target, it["dishId"], it["qty"], orig_adder.get(it["dishId"]) or uid))
+                    (target, it["dishId"], it["qty"], orig_adder.get(it["dishId"]) or uid, orig_adder_name.get(it["dishId"])))
             c.execute("UPDATE meal SET rev=rev+1,updated_at=? WHERE id=?", (now, target))
             c.execute("""INSERT OR IGNORE INTO shopping_done SELECT kitchen_id,?,name,updated_at
                          FROM shopping_done WHERE meal_id=?""", (target, row["id"]))
             c.execute("DELETE FROM shopping_done WHERE meal_id=?", (row["id"],))
             c.execute("DELETE FROM meal_item WHERE meal_id=?", (row["id"],))
             c.execute("DELETE FROM meal WHERE id=?", (row["id"],))
-            valid = ingredients_of([r[0] for r in c.execute(
-                "SELECT dish_id FROM meal_item WHERE meal_id=?", (target,))])
-            if valid:
-                for (name,) in c.execute("SELECT name FROM shopping_done WHERE meal_id=?", (target,)).fetchall():
-                    if name not in valid:
-                        c.execute("DELETE FROM shopping_done WHERE meal_id=? AND name=?", (target, name))
+            target_dishes = [r[0] for r in c.execute("SELECT dish_id FROM meal_item WHERE meal_id=?", (target,))]
+            if all(d in DISHES for d in target_dishes):
+                valid = ingredients_of(target_dishes)
+                if valid:
+                    for (name,) in c.execute("SELECT name FROM shopping_done WHERE meal_id=?", (target,)).fetchall():
+                        if name not in valid:
+                            c.execute("DELETE FROM shopping_done WHERE meal_id=? AND name=?", (target, name))
         else:
             c.execute("DELETE FROM meal_item WHERE meal_id=?", (row["id"],))
             for it in items:
-                c.execute("INSERT INTO meal_item VALUES (?,?,?,?)",
-                          (row["id"], it["dishId"], it["qty"], orig_adder.get(it["dishId"]) or uid))
+                c.execute("INSERT INTO meal_item (meal_id,dish_id,qty,added_by,added_by_name) VALUES (?,?,?,?,?)",
+                          (row["id"], it["dishId"], it["qty"], orig_adder.get(it["dishId"]) or uid, orig_adder_name.get(it["dishId"])))
             c.execute("UPDATE meal SET meal_date=?,slot=?,rev=rev+1,updated_at=? WHERE id=?",
                       (op["date"], op["slot"], now, row["id"]))
-            valid = ingredients_of(new_qty.keys())
-            if valid:
-                for (name,) in c.execute("SELECT name FROM shopping_done WHERE meal_id=?", (row["id"],)).fetchall():
-                    if name not in valid:
-                        c.execute("DELETE FROM shopping_done WHERE meal_id=? AND name=?", (row["id"], name))
+            if all(d in DISHES for d in new_qty.keys()):
+                valid = ingredients_of(new_qty.keys())
+                if valid:
+                    for (name,) in c.execute("SELECT name FROM shopping_done WHERE meal_id=?", (row["id"],)).fetchall():
+                        if name not in valid:
+                            c.execute("DELETE FROM shopping_done WHERE meal_id=? AND name=?", (row["id"], name))
         for dish in set(old_qty) | set(new_qty):
             delta = new_qty.get(dish, 0) - old_qty.get(dish, 0)
             if delta: stat(c, dish, delta)
@@ -339,10 +354,11 @@ def apply_cart(c, op, user):
         if qty <= 0:
             c.execute("DELETE FROM cart_item WHERE kitchen_id='main' AND dish_id=?", (dish,))
         else:
-            row = c.execute("SELECT added_at FROM cart_item WHERE kitchen_id='main' AND dish_id=?", (dish,)).fetchone()
-            c.execute("""INSERT INTO cart_item VALUES ('main',?,?,?,?,?)
+            added_by_name = str(op.get("addedByName") or "").strip()[:32] or None
+            row = c.execute("SELECT added_at, added_by, added_by_name FROM cart_item WHERE kitchen_id='main' AND dish_id=?", (dish,)).fetchone()
+            c.execute("""INSERT INTO cart_item (kitchen_id,dish_id,qty,added_by,added_at,updated_at,added_by_name) VALUES ('main',?,?,?,?,?,?)
                 ON CONFLICT(kitchen_id,dish_id) DO UPDATE SET qty=excluded.qty, updated_at=excluded.updated_at""",
-                (dish, qty, user["id"], row[0] if row else now, now))
+                (dish, qty, row[1] if row else user["id"], row[0] if row else now, now, (row[2] if row and row[2] else added_by_name)))
         return True
     if t == "removeMany":
         ids = [x for x in op.get("dishIds", []) if isinstance(x, str)] if isinstance(op.get("dishIds"), list) else []
@@ -605,18 +621,19 @@ class Handler(BaseHTTPRequestHandler):
         if not c.execute("SELECT id FROM meal WHERE id=? AND kitchen_id='main'", (meal_id,)).fetchone():
             return self.send_json({"error": "未找到该订单"}, 404)
         rating_text = ["", "拉完了", "NPC", "人上人", "顶级", "夯爆了"][rating]
+        reviewed_by = str(body.get("reviewedBy") or "").strip()[:32] or user["display_name"]
         now = now_ms()
         c.execute("""INSERT INTO meal_review VALUES (?,'main',?,?,?,?,?,?,?)
             ON CONFLICT(meal_id) DO UPDATE SET rating=excluded.rating, rating_text=excluded.rating_text,
               tags=excluded.tags, dish_ratings=excluded.dish_ratings, comment=excluded.comment,
               reviewed_by=excluded.reviewed_by, updated_at=excluded.updated_at""",
             (meal_id, rating, rating_text, json.dumps(tags, ensure_ascii=False),
-             json.dumps(dish_ratings), comment, user["display_name"], now))
+             json.dumps(dish_ratings), comment, reviewed_by, now))
         c.commit()
         return self.send_json({"ok": True, "review": {
             "mealId": meal_id, "rating": rating, "ratingText": rating_text, "tags": tags,
             "dishRatings": dish_ratings, "comment": comment,
-            "reviewedBy": user["display_name"], "updatedAt": now}})
+            "reviewedBy": reviewed_by, "updatedAt": now}})
 
     def websocket(self, c, user):
         if (self.headers.get("Upgrade") or "").lower() != "websocket":
@@ -638,6 +655,17 @@ class Handler(BaseHTTPRequestHandler):
         WS_CLIENTS.add(ws)
         try:
             ws.send_text(json.dumps({"type": "snapshot", **snapshot(c)}, ensure_ascii=False))
+            duo_row = c.execute("SELECT payload,updated_at FROM duo_state WHERE kitchen_id='main'").fetchone()
+            if duo_row:
+                try:
+                    ws.send_text(json.dumps({
+                        "type": "duo",
+                        "state": json.loads(duo_row[0]),
+                        "updatedAt": duo_row[1],
+                        "from": "server",
+                    }, ensure_ascii=False))
+                except Exception:
+                    pass
             frag = b""
             while True:
                 frame = ws.recv()
@@ -690,8 +718,12 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 c.close()
 
+class KitchenServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
 if __name__ == "__main__":
     if not PASSCODE:
         raise SystemExit("必须设置 KITCHEN_PASSCODE 环境变量")
     print(f"wow-kitchen listening on 127.0.0.1:{PORT}, data={DATA_DIR}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    KitchenServer(("127.0.0.1", PORT), Handler).serve_forever()

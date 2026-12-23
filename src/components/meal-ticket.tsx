@@ -5,6 +5,7 @@ import { CaretDown, PencilSimple, Star, Trash } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { getDish } from "@/data/dishes";
 import { useConfirm } from "@/lib/confirm-store";
+import { useDuo } from "@/lib/duo-store";
 import { useHistory } from "@/lib/history-store";
 import { mealTitle } from "@/lib/meal-time";
 import type { Meal } from "@/lib/protocol";
@@ -62,6 +63,9 @@ export function MealTicket({
   // 本地覆盖（刚保存 / 删除、今天补拉的）优先，其次是订单自带的点评
   const override = useHistory((s) => s.reviews[meal.id]);
   const review = override !== undefined ? override : (meal.review ?? null);
+  // 双人版：订单备注与单菜口味备注随订单历史一同呈现
+  const orderNote = useDuo((s) => s.orderNotes[meal.id]);
+  useDuo((s) => s.customDishes);
 
   const openReview = () => {
     haptic(6);
@@ -132,6 +136,11 @@ export function MealTicket({
                     <span className="truncate">{formatPersonName(i.addedBy)}</span>
                   </p>
                 )}
+                {orderNote?.dishNotes?.[i.dishId] && (
+                  <p className="mt-0.5 truncate text-[11px] text-chili">
+                    口味备注：{orderNote.dishNotes[i.dishId]}
+                  </p>
+                )}
               </div>
               {/* 单菜星级（点评里给这道菜打过分才显示） */}
               {(review?.dishRatings?.[i.dishId] ?? 0) > 0 && (
@@ -165,6 +174,12 @@ export function MealTicket({
           {open ? "收起" : `展开其余 ${hidden} 道`}
           <CaretDown size={11} className={cn("transition-transform", open && "rotate-180")} />
         </button>
+      )}
+
+      {orderNote?.note && (
+        <p className="mt-1 mb-1.5 rounded-lg bg-chili-soft/60 px-2.5 py-1.5 text-[11.5px] text-chili">
+          整单备注：{orderNote.note}
+        </p>
       )}
 
       {/* 小票合计行：遵循 ui.chip 视觉规范与对齐 */}

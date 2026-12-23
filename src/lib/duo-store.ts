@@ -3,8 +3,6 @@
 /**
  * 双人版状态层（慧厨时光·双人版改动）。
  *
- * 原项目的数据层是 Cloudflare D1 + Durable Objects（点菜单/订单实时同步），
- * 双人版新增的身份、分工、库存、出餐状态、通知、备注、菜品增删改落在这里：
  * Zustand persist 存 localStorage 做离线缓存，同时整包同步到自托管后端
  * （GET/PUT /api/duo + WebSocket 广播，见 server/app.py）；myId 只存本机不上传。
  */
@@ -39,7 +37,9 @@ export type InventoryItem = {
 export type InventoryCategory = { id: string; name: string };
 
 export const TASTE_TAGS = ["微辣", "中辣", "不要辣", "少盐", "不要香菜", "多放醋"];
-export const UNITS = ["克", "千克", "毫升", "升", "个", "根", "颗", "只", "片", "袋", "盒", "瓶", "罐", "包", "份", "勺"];
+export const UNITS = [
+  "克", "千克", "毫升", "升", "个", "根", "颗", "只", "片", "袋", "盒", "瓶", "罐", "包", "份",
+];
 
 const uid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -66,6 +66,8 @@ type DuoState = {
   orderNotes: Record<string, { note: string; dishNotes: Record<string, string> }>;
   /** 出餐状态：`${mealId}:${dishId}` -> 状态 */
   cookMarks: Record<string, CookMark>;
+  /** 已成功扣减库存的 mealId 列表，避免撤回重出重复扣减 */
+  deductedMealIds: string[];
   notifications: DuoNotification[];
 
   chooseMe: (id: MemberId) => void;
@@ -80,14 +82,15 @@ type DuoState = {
   deleteInventory: (id: string) => void;
   /** 买到加入库存：同名同单位累加，没有就新建 */
   addBoughtToInventory: (name: string, qty: number, unit: string) => void;
-  /** 出餐扣减：全部够才扣，不足返回缺口清单且不扣任何一项 */
+  /** 出餐扣减：先按归一单位合并，全部够才扣，不足返回缺口清单且不扣任何一项 */
   deductInventory: (needs: { name: string; qty: number; unit: string }[]) => { ok: boolean; missing: string[] };
+  markMealDeducted: (mealId: string) => void;
   saveDish: (dish: Dish) => void;
   setDishHidden: (dishId: string, hidden: boolean) => void;
   deleteDish: (dishId: string) => void;
   setDishNote: (dishId: string, note: string) => void;
   setMealNote: (note: string) => void;
-  saveOrderNotes: (mealId: string) => void;
+  saveOrderNotes: (mealId: string, orderedDishIds?: string[]) => void;
   setCookStatus: (mealId: string, dishId: string, status: CookStatus, by: string) => void;
   notify: (n: Omit<DuoNotification, "id" | "at" | "read">) => void;
   dismissNotification: (id: string) => void;
@@ -96,6 +99,11 @@ type DuoState = {
 
 export const memberOf = (s: DuoState, id: MemberId) => s.members.find((m) => m.id === id)!;
 export const otherId = (id: MemberId): MemberId => (id === "a" ? "b" : "a");
+
+export function getMyDuoName(): string {
+  const s = useDuo.getState();
+  return s.members.find((m) => m.id === (s.myId ?? "a"))?.name ?? "我";
+}
 
 const DEFAULT_CATEGORIES: InventoryCategory[] = [
   { id: "meat", name: "肉类" },
@@ -134,6 +142,7 @@ export const useDuo = create<DuoState>()(
       mealNote: "",
       orderNotes: {},
       cookMarks: {},
+      deductedMealIds: [],
       notifications: [],
 
       chooseMe: (id) => set({ myId: id }),
@@ -160,8 +169,8 @@ export const useDuo = create<DuoState>()(
       upsertInventory: (item) =>
         set((s) => ({
           inventory: item.id
-            ? s.inventory.map((i) => (i.id === item.id ? { ...item, id: item.id } : i))
-            : [...s.inventory, { ...item, id: uid() }],
+            ? s.inventory.map((i) => (i.id === item.id ? { ...item, qty: Math.max(0, item.qty), id: item.id } : i))
+            : [...s.inventory, { ...item, qty: Math.max(0, item.qty), id: uid() }],
         })),
       adjustInventory: (id, dir) =>
         set((s) => ({
@@ -182,7 +191,7 @@ export const useDuo = create<DuoState>()(
         } else {
           get().upsertInventory({
             name,
-            qty,
+            qty: +(qty * factor).toFixed(3),
             unit: base,
             step: base === "克" || base === "毫升" ? 50 : 1,
             categoryId: "other",
@@ -191,30 +200,43 @@ export const useDuo = create<DuoState>()(
       },
       deductInventory: (needs) => {
         const s = get();
-        const missing: string[] = [];
-        const plan: { id: string; qty: number }[] = [];
+        // 先按 食材名 + 归一基础单位 合并总用量，防止同食材不同写法漏算或重复扣
+        const merged = new Map<string, { name: string; base: string; need: number }>();
         for (const n of needs) {
+          if (!n.unit || !Number.isFinite(n.qty) || n.qty <= 0) continue;
           const { base, factor } = normalizeUnit(n.unit);
-          const need = n.qty * factor;
+          const key = `${n.name}|${base}`;
+          const prev = merged.get(key);
+          const add = n.qty * factor;
+          merged.set(key, prev ? { ...prev, need: +(prev.need + add).toFixed(3) } : { name: n.name, base, need: +add.toFixed(3) });
+        }
+        const missing: string[] = [];
+        const plan = new Map<string, number>();
+        for (const { name, base, need } of merged.values()) {
           const item = s.inventory.find(
-            (i) => i.name === n.name && normalizeUnit(i.unit).base === base,
+            (i) => i.name === name && normalizeUnit(i.unit).base === base,
           );
-          const have = item ? item.qty * normalizeUnit(item.unit).factor : 0;
-          if (!item || have < need) {
-            missing.push(`${n.name} 需要 ${need}${base}，家里有 ${have}${base}`);
+          const ef = item ? normalizeUnit(item.unit).factor : 1;
+          const have = item ? +(item.qty * ef).toFixed(3) : 0;
+          if (!item || have + 1e-6 < need) {
+            const gap = +(Math.max(0, need - have)).toFixed(3);
+            missing.push(`${name} 缺 ${gap}${base}（需 ${need}${base}，有 ${have}${base}）`);
           } else {
-            plan.push({ id: item.id, qty: +(item.qty - need / normalizeUnit(item.unit).factor).toFixed(3) });
+            plan.set(item.id, Math.max(0, +(item.qty - need / ef).toFixed(3)));
           }
         }
         if (missing.length) return { ok: false, missing };
         set((st) => ({
-          inventory: st.inventory.map((i) => {
-            const p = plan.find((x) => x.id === i.id);
-            return p ? { ...i, qty: p.qty } : i;
-          }),
+          inventory: st.inventory.map((i) => (plan.has(i.id) ? { ...i, qty: plan.get(i.id)! } : i)),
         }));
         return { ok: true, missing: [] };
       },
+      markMealDeducted: (mealId) =>
+        set((s) => ({
+          deductedMealIds: s.deductedMealIds.includes(mealId)
+            ? s.deductedMealIds
+            : [...s.deductedMealIds, mealId].slice(-100),
+        })),
       saveDish: (dish) => {
         set((s) => ({
           customDishes: [...s.customDishes.filter((d) => d.id !== dish.id), dish],
@@ -240,15 +262,31 @@ export const useDuo = create<DuoState>()(
       setDishNote: (dishId, note) =>
         set((s) => ({ dishNotes: { ...s.dishNotes, [dishId]: note } })),
       setMealNote: (note) => set({ mealNote: note }),
-      saveOrderNotes: (mealId) => {
+      saveOrderNotes: (mealId, orderedDishIds) => {
         const s = get();
+        const prev = s.orderNotes[mealId] ?? { note: "", dishNotes: {} };
+        const pickedDishNotes: Record<string, string> = {};
+        const remainDishNotes: Record<string, string> = {};
+        for (const [id, note] of Object.entries(s.dishNotes)) {
+          const clean = note.trim();
+          if (!orderedDishIds || orderedDishIds.includes(id)) {
+            if (clean) pickedDishNotes[id] = clean;
+          } else if (clean) {
+            remainDishNotes[id] = note;
+          }
+        }
+        const incomingNote = s.mealNote.trim();
+        const mergedNote = [prev.note, incomingNote].filter(Boolean).join("；");
         set({
           orderNotes: {
             ...s.orderNotes,
-            [mealId]: { note: s.mealNote, dishNotes: { ...s.dishNotes } },
+            [mealId]: {
+              note: mergedNote,
+              dishNotes: { ...prev.dishNotes, ...pickedDishNotes },
+            },
           },
           mealNote: "",
-          dishNotes: {},
+          dishNotes: remainDishNotes,
         });
       },
       setCookStatus: (mealId, dishId, status, by) =>
@@ -269,7 +307,14 @@ export const useDuo = create<DuoState>()(
     }),
     {
       name: "hui-chu-duo",
-      version: 1,
+      version: 2,
+      migrate: (old) => {
+        const o = (old ?? {}) as Partial<DuoState>;
+        return {
+          ...o,
+          deductedMealIds: Array.isArray(o.deductedMealIds) ? o.deductedMealIds : [],
+        } as DuoState;
+      },
       onRehydrateStorage: () => (state) => {
         if (state) registerCustomDishes(state.customDishes);
       },
@@ -293,13 +338,15 @@ export function useDuoPeople() {
 const SYNC_FIELDS = [
   "members", "cookId", "inventoryCategories", "inventory", "customDishes",
   "hiddenDishIds", "deletedDishIds", "dishNotes", "mealNote", "orderNotes",
-  "cookMarks", "notifications",
+  "cookMarks", "deductedMealIds", "notifications",
 ] as const;
 type DuoPayload = Pick<DuoState, (typeof SYNC_FIELDS)[number]>;
 const clientId = uid();
 let applyingRemote = false;
+let hydratedFromServer = false;
+let pendingDirtyBeforeHydrate = false;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
-let lastPushed = "";
+let lastPayloadJson = "";
 
 function payloadOf(s: DuoState): DuoPayload {
   const out = {} as Record<string, unknown>;
@@ -309,21 +356,33 @@ function payloadOf(s: DuoState): DuoPayload {
 
 async function pushDuo() {
   const payload = payloadOf(useDuo.getState());
+  const payloadJson = JSON.stringify(payload);
+  if (payloadJson === lastPayloadJson) return;
   const body = JSON.stringify({ state: payload, clientId });
-  if (body === lastPushed) return;
   try {
     const r = await fetch("/api/duo", {
-      method: "PUT", credentials: "same-origin",
-      headers: authHeaders({ "Content-Type": "application/json" }), body,
+      method: "PUT",
+      credentials: "same-origin",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body,
     });
-    if (r.ok) lastPushed = body;
-  } catch { /* 离线先存本地，下次变更再推 */ }
+    if (r.ok) lastPayloadJson = payloadJson;
+  } catch {
+    /* 离线先存本地，下次变更再推 */
+  }
 }
 
 function schedulePush() {
   if (applyingRemote) return;
+  const currentJson = JSON.stringify(payloadOf(useDuo.getState()));
+  // 只改了本机 myId（不在 SYNC_FIELDS 中），不触发推送
+  if (currentJson === lastPayloadJson) return;
+  if (!hydratedFromServer) {
+    pendingDirtyBeforeHydrate = true;
+    return;
+  }
   if (pushTimer) clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => void pushDuo(), 400);
+  pushTimer = setTimeout(() => void pushDuo(), 300);
 }
 
 /** WebSocket 收到对方的双人状态 */
@@ -337,23 +396,42 @@ export function handleDuoRemote(state: unknown, from: string) {
     }
     useDuo.setState(patch as Partial<DuoState>);
     registerCustomDishes(useDuo.getState().customDishes);
-    lastPushed = JSON.stringify({ state: payloadOf(useDuo.getState()), clientId });
+    lastPayloadJson = JSON.stringify(payloadOf(useDuo.getState()));
+    hydratedFromServer = true;
   } finally {
     applyingRemote = false;
   }
 }
 
-/** 登录后启动：先拉服务端状态（没有就把本地推上去），之后本地变更自动推送 */
+/** 登录后启动：先拉服务端状态（避免新设备空状态覆盖服务端），之后本地变更自动推送 */
 export function startDuoSync() {
+  hydratedFromServer = false;
+  pendingDirtyBeforeHydrate = false;
+  lastPayloadJson = JSON.stringify(payloadOf(useDuo.getState()));
+
   void (async () => {
     try {
       const r = await fetch("/api/duo", { credentials: "same-origin", headers: authHeaders() });
       if (r.ok) {
         const { state } = (await r.json()) as { state: DuoPayload | null };
-        if (state) handleDuoRemote(state, "server");
-        else void pushDuo();
+        if (state) {
+          handleDuoRemote(state, "server");
+        } else {
+          hydratedFromServer = true;
+          lastPayloadJson = "";
+          void pushDuo();
+        }
+      } else {
+        hydratedFromServer = true;
       }
-    } catch { /* 离线用本地缓存 */ }
+    } catch {
+      hydratedFromServer = true;
+    }
+    if (hydratedFromServer && pendingDirtyBeforeHydrate) {
+      pendingDirtyBeforeHydrate = false;
+      void pushDuo();
+    }
   })();
+
   return useDuo.subscribe(schedulePush);
 }

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { CookingPot, type Icon } from "@phosphor-icons/react";
 import { motion, useMotionValueEvent, useTransform } from "motion/react";
+import { useDuo } from "@/lib/duo-store";
 import { catIcon, prepTabIcon } from "@/lib/icons";
 import { dayLabel, shortDate } from "@/lib/meal-time";
 import { deleteMeal } from "@/lib/meal-actions";
@@ -26,20 +27,18 @@ const ALL = "all";
 const SEGS: PrepSeg[] = ["dishes", "shop", "stock"];
 
 /**
- * 备菜页：就餐日期 >= 今天的订单。两个并排的视图——菜品（一餐一组）和买菜清单，
- * 顶部 iOS 分段控件切换，也可以左右滑动。
- * 订单编辑面板由 tabs-host 全局挂一份，这里只管 openMealEdit。
+ * 备菜页：顶部始终提供三段切换（待做 / 买菜清单 / 库存），默认进「待做」。
+ * 无论有没有待做订单，库存都收在「库存」分段里，不直接铺在待做页面下方。
  */
 export function PrepView() {
-  // 过了饭点的那顿已经挪到订单页
   const { upcoming: meals } = useMealsSplit();
   const today = useCart((s) => s.today);
   const seg = usePrepUi((s) => s.seg);
   const setSeg = usePrepUi((s) => s.setSeg);
-  // null = 没手动选过，用「最近要做的那天」
+  const inventoryCount = useDuo((s) => s.inventory.length);
   const [picked, setPicked] = useState<string | null>(null);
 
-  const index = SEGS.indexOf(seg);
+  const index = Math.max(0, SEGS.indexOf(seg));
   const pager = usePager(index);
 
   const sorted = useMemo(
@@ -51,7 +50,6 @@ export function PrepView() {
   );
   const days = useMemo(() => [...new Set(sorted.map((m) => m.mealDate))], [sorted]);
 
-  // 选中的那天没订单了（被删 / 过了切日点）就回到最近那天
   const day = picked === ALL ? ALL : picked && days.includes(picked) ? picked : (days[0] ?? ALL);
   const shown = useMemo(
     () => (day === ALL ? sorted : sorted.filter((m) => m.mealDate === day)),
@@ -59,21 +57,6 @@ export function PrepView() {
   );
 
   const shop = useShoppingData(shown);
-
-  if (sorted.length === 0) {
-    return (
-      <div className="flex min-h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))] flex-col px-4 pt-4">
-        <header>
-          <h1 className="font-display text-[22px] tracking-wider text-ink">备菜</h1>
-        </header>
-        <div className="flex flex-1 items-center justify-center pb-8">
-          <Empty />
-        </div>
-        <div className="px-4 pb-8"><DuoInventory /></div>
-      </div>
-    );
-  }
-
   const dishCount = shown.reduce((n, m) => n + m.items.length, 0);
   const label = (d: string) => dayLabel(d, today) ?? shortDate(d, today);
 
@@ -85,33 +68,46 @@ export function PrepView() {
   };
 
   return (
-    // 至少铺满到底栏上方，面板内容短时下面的空白也在滑动区里
-    <div className="flex min-h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))] flex-col">
-      <header className="px-4 pt-4 pb-1">
+    <div className="flex min-h-[calc(100dvh-3.5rem-2.35rem-env(safe-area-inset-bottom))] flex-col">
+      <header className="px-4 pt-3 pb-1">
         <h1 className="font-display text-[22px] tracking-wider text-ink">备菜</h1>
         <p className="mt-1 text-[12px] text-ink-3">
-          <span className="tabular-nums text-ink-2">{shown.length}</span> 餐 ·{" "}
-          <span className="tabular-nums text-ink-2">{dishCount}</span> 道菜
+          {shown.length > 0 ? (
+            <>
+              <span className="tabular-nums text-ink-2">{shown.length}</span> 餐 ·{" "}
+              <span className="tabular-nums text-ink-2">{dishCount}</span> 道菜
+            </>
+          ) : (
+            "暂无待做订单"
+          )}
         </p>
       </header>
 
-      {/* 吸顶：分段控件 + 日期筛选，同时作用于两个视图 */}
+      {/* 吸顶：三段切换（待做 / 买菜清单 / 库存）+ 日期筛选 */}
       <div className="sticky top-0 z-20 bg-paper/90 backdrop-blur-lg hairline-b">
         <PrepSegmented
           pager={pager}
           index={index}
           onPick={pick}
           items={[
-            { text: "菜品", Icon: prepTabIcon.dishes, badge: String(dishCount) },
+            {
+              text: "待做",
+              Icon: prepTabIcon.dishes,
+              badge: dishCount > 0 ? String(dishCount) : undefined,
+            },
             {
               text: "买菜清单",
               Icon: prepTabIcon.shopping,
               badge: shop.total > 0 ? `${shop.done}/${shop.total}` : undefined,
             },
-            { text: "库存", Icon: prepTabIcon.stock },
+            {
+              text: "库存",
+              Icon: prepTabIcon.stock,
+              badge: inventoryCount > 0 ? String(inventoryCount) : undefined,
+            },
           ]}
         />
-        {days.length > 1 && (
+        {seg !== "stock" && days.length > 1 && (
           <div
             role="radiogroup"
             aria-label="按天筛选"
@@ -130,10 +126,7 @@ export function PrepView() {
                     haptic(6);
                     setPicked(d);
                   }}
-                  className={cn(
-                    ui.chip,
-                    on ? ui.chipOn : ui.chipOff,
-                  )}
+                  className={cn(ui.chip, on ? ui.chipOn : ui.chipOff)}
                 >
                   {d === ALL ? "全部" : label(d)}
                 </button>
@@ -149,13 +142,17 @@ export function PrepView() {
         index={index}
         onIndexChange={(i) => setSeg(SEGS[i])}
         panels={[
-          <div key="dishes" className="px-4 pt-3 pb-8">
-            <DishGroups meals={shown} />
+          <div key="dishes" className="px-4 pt-3 pb-10">
+            {shown.length === 0 ? <Empty /> : <DishGroups meals={shown} />}
           </div>,
-          <div key="shop" className="px-4 pt-3 pb-8">
-            <ShoppingList meals={shown} />
+          <div key="shop" className="px-4 pt-3 pb-10">
+            {shown.length === 0 ? (
+              <p className="py-16 text-center text-[13px] text-ink-3">暂无待做订单，无需采购</p>
+            ) : (
+              <ShoppingList meals={shown} />
+            )}
           </div>,
-          <div key="stock" className="px-4 pt-3 pb-8">
+          <div key="stock" className="px-4 pt-3 pb-10">
             <DuoInventory />
           </div>,
         ]}
@@ -164,7 +161,7 @@ export function PrepView() {
   );
 }
 
-/** iOS 分段控件：整宽轨道 + 白色滑块；滑块直接订阅手势进度，跟手平移 */
+/** iOS 分段控件：三段滑块跟手平移 */
 function PrepSegmented({
   pager,
   index,
@@ -176,10 +173,8 @@ function PrepSegmented({
   onPick: (i: number) => void;
   items: { text: string; Icon: Icon; badge?: string }[];
 }) {
-  // 手势拖过一半时文字就切到新页的强调态，不必等松手
   const [near, setNear] = useState(index);
   useMotionValueEvent(pager.pos, "change", (v) => setNear(Math.max(0, Math.min(2, Math.round(v)))));
-  // 滑块宽度 = 一格宽，平移 pos × 自身宽度
   const thumbX = useTransform(pager.pos, (p) => `${p * 100}%`);
 
   return (
@@ -202,14 +197,16 @@ function PrepSegmented({
             aria-selected={i === index}
             onClick={() => onPick(i)}
             className={cn(
-              "relative z-10 inline-flex items-center justify-center gap-1.5 text-[13px] transition-colors active:opacity-60",
+              "relative z-10 inline-flex items-center justify-center gap-1 text-[12.5px] whitespace-nowrap transition-colors active:opacity-60",
               i === near ? "font-medium text-ink" : "text-ink-3",
             )}
           >
-            <it.Icon size={15} weight={i === near ? "fill" : "regular"} className="shrink-0" />
-            {it.text}
+            <it.Icon size={14} weight={i === near ? "fill" : "regular"} className="shrink-0" />
+            <span>{it.text}</span>
             {it.badge && (
-              <span className="ml-1 font-normal tabular-nums text-ink-3">{it.badge}</span>
+              <span className="ml-0.5 font-normal text-[11px] tabular-nums text-ink-3">
+                {it.badge}
+              </span>
             )}
           </button>
         ))}
@@ -218,19 +215,27 @@ function PrepSegmented({
   );
 }
 
-/** 菜品视图：一餐一张订单卡，和订单页同一套小票 */
+/** 待做视图：出餐进度板 + 每餐小票（整餐出完后可直接点评） */
 function DishGroups({ meals }: { meals: Meal[] }) {
+  const cookMarks = useDuo((s) => s.cookMarks);
+
   return (
     <div className="flex flex-col gap-3">
       <DuoCookBoard meals={meals} />
-      {meals.map((meal) => (
-        <MealTicket
-          key={meal.id}
-          meal={meal}
-          dishFocus="ingredients"
-          onDelete={async () => (await deleteMeal({ mealId: meal.id, date: meal.mealDate })).ok}
-        />
-      ))}
+      {meals.map((meal) => {
+        const allServed =
+          meal.items.length > 0 &&
+          meal.items.every((it) => cookMarks[`${meal.id}:${it.dishId}`]?.status === "served");
+        return (
+          <MealTicket
+            key={meal.id}
+            meal={meal}
+            dishFocus="ingredients"
+            enableReview={allServed}
+            onDelete={async () => (await deleteMeal({ mealId: meal.id, date: meal.mealDate })).ok}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -240,11 +245,16 @@ const FishIcon = catIcon.seafood;
 function Empty() {
   const setActiveTab = useTabs((s) => s.setActiveTab);
   return (
-    <div className="flex flex-col items-center justify-center px-8 text-center">
+    <div className="flex flex-col items-center justify-center px-8 py-16 text-center">
       <p className="flex items-center gap-1.5 font-display text-[18px] tracking-wider text-ink">
         大厨摸鱼中
-        {/* 与菜单页「海鲜」分类同一个图标、同一个墨青色 */}
-        <FishIcon size={20} weight="fill" color={catTheme.seafood.hex} style={{ opacity: 0.7 }} aria-hidden />
+        <FishIcon
+          size={20}
+          weight="fill"
+          color={catTheme.seafood.hex}
+          style={{ opacity: 0.7 }}
+          aria-hidden
+        />
       </p>
       <p className="mt-2 text-[12.5px] leading-relaxed text-ink-3">
         快去下单吧，大厨随时火力全开！

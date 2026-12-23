@@ -4,11 +4,16 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowCounterClockwise, CaretUp, SpinnerGap } from "@phosphor-icons/react";
+import {
+  ArrowCounterClockwise,
+  CaretRight,
+  CaretUp,
+  SpinnerGap,
+  Trophy,
+} from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { getDish } from "@/data/dishes";
 import { canDelete, useAuth } from "@/lib/auth-store";
-import { useConfirm } from "@/lib/confirm-store";
 import { addDays } from "@/lib/meal-time";
 import {
   RANGE_OPTIONS,
@@ -21,31 +26,27 @@ import { useCart } from "@/lib/store";
 import { fetchReviews } from "@/lib/review-actions";
 import { useMealsSplit } from "@/lib/use-meals";
 import { useTabs } from "@/lib/tab-store";
+import { useLeaderboard } from "@/lib/ui-store";
 import { ui } from "@/lib/ui";
 import { cn, haptic } from "@/lib/utils";
 import { useGuard } from "@/lib/use-guard";
-import { Avatar } from "./avatar";
 import { CookingHeatmap } from "./cooking-heatmap";
 import { HeatmapDetail } from "./heatmap-detail-view";
 import { MealTicket } from "./meal-ticket";
 
 export function HistoryView() {
   const me = useAuth((s) => s.me);
-  const doLogout = useAuth((s) => s.logout);
   const range = useHistory((s) => s.range);
   const cache = useHistory((s) => s.cache);
   const setRange = useHistory((s) => s.setRange);
   const ensureRange = useHistory((s) => s.ensureRange);
-  const confirm = useConfirm((s) => s.confirm);
-  const { finishedToday } = useMealsSplit();
+  const { reviewableToday } = useMealsSplit();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
 
-  // 当前激活的 tab 索引 (0: all, 1: 7d, 2: 30d, 3: 90d)
   const activeIndex = RANGE_OPTIONS.findIndex((o) => o.key === range);
 
-  // 跟踪跟手水平拖动的实时像素位移
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [, startTransition] = useTransition();
@@ -59,18 +60,15 @@ export function HistoryView() {
     currentOffset: number;
   } | null>(null);
 
-  // 首屏加载激活项
   useEffect(() => {
     void ensureRange(range);
   }, [range, ensureRange]);
 
-  // 今天已吃完的几餐来自实时快照，快照不带点评，单独补拉
-  const finishedIds = finishedToday.map((m) => m.id).join(",");
+  const reviewableIds = reviewableToday.map((m) => m.id).join(",");
   useEffect(() => {
-    if (finishedIds) void fetchReviews(finishedIds.split(","));
-  }, [finishedIds]);
+    if (reviewableIds) void fetchReviews(reviewableIds.split(","));
+  }, [reviewableIds]);
 
-  // 下厨日历（全屏子页面）。首次打开前不挂 Portal，避免服务端预渲染时访问 document
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailMounted, setDetailMounted] = useState(false);
   const openDetail = () => {
@@ -78,7 +76,6 @@ export function HistoryView() {
     setDetailOpen(true);
   };
 
-  // 回到顶部：只看当前这一页的滚动位置
   const [scrolled, setScrolled] = useState<Partial<Record<HistoryRange, boolean>>>({});
   const onPaneScroll = (key: HistoryRange, top: number) => {
     const far = top > 480;
@@ -91,10 +88,6 @@ export function HistoryView() {
     paneOf(range)?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  /**
-   * 定位到某一天的订单：
-   * 当前时间段装不下这天就切到「全部」；没翻到那么早就一页页往后加载，再滚过去（上方留一个卡片间距）
-   */
   const jumpToDate = async (date: string) => {
     const today = useCart.getState().today;
     const cur = useHistory.getState().range;
@@ -112,7 +105,6 @@ export function HistoryView() {
       if (!b.hasMore || b.meals.some((m) => m.mealDate <= date)) break;
       await useHistory.getState().loadMoreForRange(target);
     }
-    // 等新卡片渲染出来
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
     const pane = paneOf(target);
@@ -121,20 +113,19 @@ export function HistoryView() {
       toast(date >= today ? "这天的订单还没吃，在备菜里" : "这天没有订单");
       return;
     }
-    const top = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - 12;
+    const top =
+      el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - 12;
     pane.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
     el.classList.add("ring-2", "ring-accent/60");
     setTimeout(() => el.classList.remove("ring-2", "ring-accent/60"), 1600);
   };
 
-  // 点击胶囊切换
   const handleSelectTab = (newRange: HistoryRange) => {
     if (newRange === range) return;
     haptic(6);
     setRange(newRange);
   };
 
-  // ── 跟手拖动核心事件处理 ──────────────────────────────────────────
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];
     const width = containerRef.current?.offsetWidth || window.innerWidth;
@@ -156,14 +147,13 @@ export function HistoryView() {
     const dx = t.clientX - state.startX;
     const dy = t.clientY - state.startY;
 
-    // 1. 初步裁决滑动方向（主方向锁定）
     if (state.isHoriz === null) {
       if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
         if (Math.abs(dy) >= Math.abs(dx) * 1.15) {
-          state.isHoriz = false; // 正常垂直上下翻看小票
+          state.isHoriz = false;
           return;
         } else {
-          state.isHoriz = true; // 水平跟手翻页
+          state.isHoriz = true;
           setIsDragging(true);
         }
       } else {
@@ -173,15 +163,13 @@ export function HistoryView() {
 
     if (!state.isHoriz) return;
 
-    // 2. 边缘阻尼弹性计算（非循环端位移施加阻尼，首尾相通）
     const effectiveDx = dx;
-
-    // 3. 即刻预取：当手指发生有效横拖的第一瞬间，立即拉取目标相邻页数据
     if (dx < -15) {
       const nextKey = RANGE_OPTIONS[(activeIndex + 1) % RANGE_OPTIONS.length].key;
       void ensureRange(nextKey);
     } else if (dx > 15) {
-      const prevKey = RANGE_OPTIONS[(activeIndex - 1 + RANGE_OPTIONS.length) % RANGE_OPTIONS.length].key;
+      const prevKey =
+        RANGE_OPTIONS[(activeIndex - 1 + RANGE_OPTIONS.length) % RANGE_OPTIONS.length].key;
       void ensureRange(prevKey);
     }
 
@@ -198,12 +186,10 @@ export function HistoryView() {
     if (state.isHoriz) {
       const dt = performance.now() - state.startTime;
       const dx = state.currentOffset;
-      const vx = dx / Math.max(1, dt); // 瞬时滑动速度
+      const vx = dx / Math.max(1, dt);
       const width = state.width;
 
       let targetIndex = activeIndex;
-
-      // 判定切换成立：滑动距离超过视口 20%，或甩动手势速度足够快（支持首尾循环穿梭）
       if (dx < -width * 0.2 || (vx < -0.32 && dx < -20)) {
         targetIndex = (activeIndex + 1) % RANGE_OPTIONS.length;
       } else if (dx > width * 0.2 || (vx > 0.32 && dx > 20)) {
@@ -228,65 +214,45 @@ export function HistoryView() {
   };
 
   const currentBucket = cache[range];
+  const dedupCount = (() => {
+    const ids = new Set(reviewableToday.map((m) => m.id));
+    for (const m of currentBucket.meals) ids.add(m.id);
+    return ids.size;
+  })();
 
   return (
     <div
       id="history-view"
-      className="relative flex h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-paper select-none"
+      className="relative flex h-[calc(100dvh-3.5rem-2.35rem-env(safe-area-inset-bottom))] flex-col overflow-hidden bg-paper select-none"
     >
-      {/* ── 固定顶部栏：标题、餐数统计、退出登录、时间跨度筛选 ─────────────── */}
-      <header className="z-20 shrink-0 border-b border-line bg-paper/90 px-4 pt-4 pb-3 backdrop-blur-lg">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="font-display text-[22px] tracking-wider text-ink">订单</h1>
-            <div className="mt-1 min-h-[18px]">
-              {currentBucket.loading && currentBucket.meals.length === 0 ? (
-                <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
-                  <span className="size-1.5 rounded-full bg-accent animate-pulse" />
-                  <span>正在加载…</span>
-                </div>
-              ) : currentBucket.meals.length + finishedToday.length > 0 ? (
-                <p className="text-[11px] text-ink-3">
-                  {range === "all" ? (
-                    <>
-                      共 <span className="tabular-nums font-medium text-ink-2">{currentBucket.meals.length + finishedToday.length}</span> 餐
-                    </>
-                  ) : (
-                    <>
-                      {RANGE_OPTIONS.find((o) => o.key === range)?.label} ·{" "}
-                      <span className="tabular-nums font-medium text-ink-2">{currentBucket.meals.length + finishedToday.length}</span> 餐
-                    </>
-                  )}
-                  {currentBucket.hasMore && <span className="ml-1 text-ink-3">（下滑加载更多）</span>}
-                </p>
-              ) : (
-                <p className="text-[11px] text-ink-3">暂无记录</p>
-              )}
-            </div>
+      {/* 固定顶部栏：去掉右上角身份小牌，保持清爽 */}
+      <header className="z-20 shrink-0 border-b border-line bg-paper/90 px-4 pt-3 pb-3 backdrop-blur-lg">
+        <div className="min-w-0">
+          <h1 className="font-display text-[22px] tracking-wider text-ink">订单</h1>
+          <div className="mt-1 min-h-[18px]">
+            {currentBucket.loading && dedupCount === 0 ? (
+              <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
+                <span className="size-1.5 animate-pulse rounded-full bg-accent" />
+                <span>正在加载…</span>
+              </div>
+            ) : dedupCount > 0 ? (
+              <p className="text-[11px] text-ink-3">
+                {range === "all" ? (
+                  <>
+                    共 <span className="font-medium tabular-nums text-ink-2">{dedupCount}</span> 餐
+                  </>
+                ) : (
+                  <>
+                    {RANGE_OPTIONS.find((o) => o.key === range)?.label} ·{" "}
+                    <span className="font-medium tabular-nums text-ink-2">{dedupCount}</span> 餐
+                  </>
+                )}
+                {currentBucket.hasMore && <span className="ml-1 text-ink-3">（下滑加载更多）</span>}
+              </p>
+            ) : (
+              <p className="text-[11px] text-ink-3">暂无记录</p>
+            )}
           </div>
-
-          {me && (
-            <button
-              type="button"
-              aria-label={`${me.displayName}，点此退出登录`}
-              onClick={() =>
-                confirm({
-                  title: `退出 ${me.displayName}？`,
-                  confirmText: "退出",
-                  onConfirm: () => void doLogout(),
-                })
-              }
-              className="flex shrink-0 items-center gap-2 rounded-full border border-line bg-card py-1 pr-3 pl-1 transition active:scale-95"
-            >
-              <Avatar name={me.displayName} className="size-[26px] text-[12px]" />
-              <span className="text-left leading-tight">
-                <span className="block text-[12px] text-ink">{me.displayName}</span>
-                <span className="block text-[9.5px] text-ink-3">
-                  {me.role === "owner" ? "厨神" : "客人"}
-                </span>
-              </span>
-            </button>
-          )}
         </div>
 
         {/* 顶部时间跨度胶囊 */}
@@ -298,10 +264,7 @@ export function HistoryView() {
                 key={opt.key}
                 type="button"
                 onClick={() => handleSelectTab(opt.key)}
-                className={cn(
-                  ui.chip,
-                  active ? ui.chipOn : ui.chipOff,
-                )}
+                className={cn(ui.chip, active ? ui.chipOn : ui.chipOff)}
               >
                 {opt.label}
               </button>
@@ -310,7 +273,6 @@ export function HistoryView() {
         </div>
       </header>
 
-      {/* ── 跟手 ViewPager 轨道：支持拖拽到一半实时露出一半相邻页面 ──────────────── */}
       <div
         ref={containerRef}
         onTouchStart={onTouchStart}
@@ -343,7 +305,6 @@ export function HistoryView() {
         </div>
       </div>
 
-      {/* 回到顶部：放在横滑轨道外面（轨道有 transform，里面的 fixed 会跟着轨道跑出屏幕） */}
       <AnimatePresence>
         {scrolled[range] && (
           <motion.button
@@ -398,8 +359,9 @@ function HistoryTabPane({
 }) {
   const loadMoreForRange = useHistory((s) => s.loadMoreForRange);
   const ensureRange = useHistory((s) => s.ensureRange);
+  const openBoard = useLeaderboard((s) => s.show);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  // 触底流式翻页加载
+
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el || !data.hasMore || data.loadingMore) return;
@@ -418,9 +380,12 @@ function HistoryTabPane({
   }, [data.hasMore, data.loadingMore, rangeKey, loadMoreForRange]);
 
   const { meals: fetched, loading, loadingMore, hasMore, error, initialized } = data;
-  // 今天已经过了饭点的那几顿（还在实时快照里），排在最上面
-  const { finishedToday } = useMealsSplit();
-  const meals = finishedToday.length ? [...finishedToday, ...fetched] : fetched;
+  const { reviewableToday } = useMealsSplit();
+  const seenIds = new Set(reviewableToday.map((m) => m.id));
+  const meals = [
+    ...reviewableToday,
+    ...fetched.filter((m) => !seenIds.has(m.id)),
+  ];
 
   return (
     <div
@@ -428,14 +393,34 @@ function HistoryTabPane({
       onScroll={(e) => onScrollTop(rangeKey, e.currentTarget.scrollTop)}
       className="no-scrollbar h-full overflow-y-auto overscroll-contain px-4 pt-3 pb-24"
     >
-      {/* 仅在「全部」Tab 列表顶部展示下厨记录热力图，其余时间段不占屏幕 */}
+      {/* 仅在「全部」Tab 列表顶部展示下厨记录热力图与排行榜卡片 */}
       {rangeKey === "all" && (
-        <div className="mb-3">
+        <div className="mb-3 space-y-2.5">
           <CookingHeatmap onSelectDate={onSelectDate} onOpenDetail={onOpenDetail} />
+          <button
+            type="button"
+            onClick={() => {
+              haptic(6);
+              openBoard();
+            }}
+            className="flex w-full items-center gap-3 rounded-card border border-line bg-card px-4 py-3 text-left shadow-2xs transition active:scale-[0.99]"
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-caramel-soft text-caramel">
+              <Trophy size={18} weight="fill" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-[15px] tracking-wider text-ink">
+                菜品排行榜
+              </span>
+              <span className="mt-0.5 block text-[11px] text-ink-3">
+                看口碑评分榜与常点销量榜
+              </span>
+            </span>
+            <CaretRight size={15} className="shrink-0 text-ink-3" />
+          </button>
         </div>
       )}
 
-      {/* 正在加载骨架屏 */}
       {loading && meals.length === 0 && (
         <div className="flex flex-col gap-3 pb-4">
           <MealCardSkeleton />
@@ -449,8 +434,12 @@ function HistoryTabPane({
 
       {initialized && !loading && !error && meals.length === 0 && (
         <Placeholder
-          text={rangeKey === "all" ? "还没有记录" : `${RANGE_OPTIONS.find((o) => o.key === rangeKey)?.label}暂无记录`}
-          hint={rangeKey === "all" ? "吃过的订单会出现在这里" : undefined}
+          text={
+            rangeKey === "all"
+              ? "还没有记录"
+              : `${RANGE_OPTIONS.find((o) => o.key === rangeKey)?.label}暂无记录`
+          }
+          hint={rangeKey === "all" ? "出餐或吃过的订单会出现在这里" : undefined}
         />
       )}
 
@@ -462,7 +451,6 @@ function HistoryTabPane({
         ))}
       </div>
 
-      {/* 底部触底指示器 */}
       {hasMore && (
         <div ref={sentinelRef} className="flex items-center justify-center py-4">
           {loadingMore ? (
@@ -481,7 +469,6 @@ function HistoryTabPane({
           — 没有更早的订单了 —
         </p>
       )}
-
     </div>
   );
 }
@@ -512,16 +499,10 @@ function MealCard({ meal, canDelete: allowed }: { meal: Meal; canDelete: boolean
   );
 }
 
-/**
- * 历史小票骨架屏：首屏或切 Tab 加载时 1:1 模拟真实小票的物理排版
- * 带有纸墨微光（Shimmer）动画
- */
 function MealCardSkeleton() {
   return (
     <div className="relative overflow-hidden rounded-card border border-line bg-card px-4 pt-4 pb-3">
       <span aria-hidden className="shimmer absolute inset-0 opacity-70" />
-
-      {/* 小票抬头骨架 */}
       <div className="flex items-start justify-between">
         <div className="space-y-1.5">
           <div className="flex items-baseline gap-2">
@@ -531,10 +512,7 @@ function MealCardSkeleton() {
           <div className="h-2.5 w-16 rounded bg-paper-2/50" />
         </div>
       </div>
-
       <div className="mt-3.5 border-t border-dashed border-line-2" />
-
-      {/* 菜品条目骨架：模拟 2 道菜 */}
       <div className="space-y-3 py-2.5">
         {[1, 2].map((i) => (
           <div key={i} className="flex items-center gap-3">
@@ -547,8 +525,6 @@ function MealCardSkeleton() {
           </div>
         ))}
       </div>
-
-      {/* 小票底部合计与按钮骨架 */}
       <div className="mt-1 flex items-center justify-between border-t border-dashed border-line-2 pt-3">
         <div className="h-3 w-24 rounded bg-paper-2/60" />
         <div className="h-7 w-20 rounded-full bg-paper-2/80" />
@@ -568,7 +544,7 @@ function Placeholder({
 }) {
   const setActiveTab = useTabs((s) => s.setActiveTab);
   return (
-    <div className="flex flex-col items-center justify-center py-20 text-center">
+    <div className="flex flex-col items-center justify-center py-16 text-center">
       <p className="font-display text-[16px] tracking-wider text-ink">{text}</p>
       {hint && <p className="mt-2 px-10 text-[12.5px] leading-relaxed text-ink-3">{hint}</p>}
       {retry && (

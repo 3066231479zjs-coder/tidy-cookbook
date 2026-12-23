@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MagnifyingGlass, Minus, Plus, X } from "@phosphor-icons/react";
 import { categories, dishes, getDish, sections } from "@/data/dishes";
 import type { Dish, SubId } from "@/data/types";
+import { useDuo } from "@/lib/duo-store";
 import { elementScroller, glideScroll } from "@/lib/glide-scroll";
 import { catIcon } from "@/lib/icons";
 import { searchDishes } from "@/lib/search";
@@ -212,7 +213,24 @@ function PickerBody({
   onClose: () => void;
 }) {
   const [q, setQ] = useState("");
-  const [active, setActive] = useState<SubId>(sections[0].key as SubId);
+  const customDishes = useDuo((s) => s.customDishes);
+  const hiddenDishIds = useDuo((s) => s.hiddenDishIds);
+  const deletedDishIds = useDuo((s) => s.deletedDishIds);
+  const allDishes = useMemo(() => {
+    const map = new Map<string, Dish>(dishes.map((d) => [d.id, d]));
+    for (const d of customDishes) map.set(d.id, d);
+    return [...map.values()].filter(
+      (d) => !hiddenDishIds.includes(d.id) && !deletedDishIds.includes(d.id),
+    );
+  }, [customDishes, hiddenDishIds, deletedDishIds]);
+  const liveSections = useMemo(
+    () =>
+      sections
+        .map((s) => ({ ...s, dishes: allDishes.filter((d) => d.sub === s.key) }))
+        .filter((s) => s.dishes.length > 0),
+    [allDishes],
+  );
+  const [active, setActive] = useState<SubId>((liveSections[0]?.key ?? sections[0].key) as SubId);
   const searching = q.trim().length > 0;
 
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -240,7 +258,7 @@ function PickerBody({
     return m;
   }, [items]);
 
-  const results = useMemo(() => (searching ? searchDishes(dishes, q) : []), [q, searching]);
+  const results = useMemo(() => (searching ? searchDishes(allDishes, q) : []), [q, searching, allDishes]);
 
   /** 小类顶端对齐滚动容器顶部所需的 scrollTop；不超过可滚范围 */
   const sectionTop = useCallback((key: string) => {
@@ -261,8 +279,8 @@ function PickerBody({
   useEffect(() => {
     const sc = scrollerRef.current;
     const tail = tailRef.current;
-    if (!sc || !tail) return;
-    const last = sections[sections.length - 1].key;
+    if (!sc || !tail || liveSections.length === 0) return;
+    const last = liveSections[liveSections.length - 1].key;
     // 按实际位置算：可滚到的最大 scrollTop 要不小于最后一节的顶端。
     // 最后一节是 content-visibility:auto，打开时量到的是估算高度，真正渲染后会变；
     // 不跟着重算的话最后一节滚不到顶、高亮停在上一节
@@ -280,11 +298,11 @@ function PickerBody({
     const lastEl = secRefs.current.get(last);
     if (lastEl) ro.observe(lastEl);
     return () => ro.disconnect();
-  }, [searching]);
+  }, [searching, liveSections]);
 
   // 滚动联动高亮：顶端越过容器顶部基准线的最后一个小类即当前小类
   useEffect(() => {
-    if (searching) return;
+    if (searching || liveSections.length === 0) return;
     const sc = scrollerRef.current;
     if (!sc) return;
     const onScroll = () => {
@@ -306,8 +324,8 @@ function PickerBody({
         lockRef.current = null;
       }
       const line = sc.getBoundingClientRect().top + 8;
-      let current: string = sections[0].key;
-      for (const s of sections) {
+      let current: string = liveSections[0].key;
+      for (const s of liveSections) {
         const el = secRefs.current.get(s.key);
         if (el && el.getBoundingClientRect().top <= line) current = s.key;
       }
@@ -323,7 +341,7 @@ function PickerBody({
       sc.removeEventListener("touchstart", cancelGlide);
       sc.removeEventListener("wheel", cancelGlide);
     };
-  }, [searching, cancelGlide, sectionTop]);
+  }, [searching, cancelGlide, sectionTop, liveSections]);
 
   useEffect(() => cancelGlide, [cancelGlide]);
 
@@ -481,7 +499,7 @@ function PickerBody({
             </div>
           ) : (
             <>
-              {sections.map((s) => (
+              {liveSections.map((s) => (
                 <section
                   key={s.key}
                   ref={(el) => {

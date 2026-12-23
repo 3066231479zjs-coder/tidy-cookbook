@@ -33,16 +33,23 @@ export function alignWithInventory(
  */
 export function useShoppingData(meals: Meal[]) {
   const bought = useCart((s) => s.bought);
+  const inventory = useDuo((s) => s.inventory);
+  useDuo((s) => s.customDishes);
   const groups = useMemo(() => buildMealShoppingList(meals), [meals]);
   return useMemo(() => {
-    const buyGroups = groups;
+    const buyGroups = groups
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((i) => !alignWithInventory(i, inventory)?.enough),
+      }))
+      .filter((g) => g.items.length > 0);
     const total = buyGroups.reduce((n, g) => n + g.items.length, 0);
     const done = buyGroups.reduce(
       (n, g) => n + g.items.filter((i) => isBought(i, bought)).length,
       0,
     );
     return { groups, buyGroups, total, done, bought };
-  }, [groups, bought]);
+  }, [groups, bought, inventory]);
 }
 
 /** 分割线缩进：行内左边距 14 + 勾选圈 20 + 间距 10 */
@@ -68,11 +75,20 @@ export function ShoppingList({ meals }: { meals: Meal[] }) {
     .filter((g) => g.items.length > 0);
 
   const copy = useGuard(async () => {
-    const text = groups
-      .map((g) => `【${g.group}】\n` + g.items.map((i) => `${i.name} ${i.amount}`).join("\n"))
+    const text = buyGroups
+      .map(
+        (g) =>
+          `【${g.group}】\n` +
+          g.items
+            .map((i) => {
+              const a = aligned.get(i.name);
+              return a && a.have > 0 ? `${i.name} 买${a.gap}${a.unit}（家里有${a.have}${a.unit}）` : `${i.name} ${i.amount}`;
+            })
+            .join("\n"),
+      )
       .join("\n\n");
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(text || "家里食材都齐了");
       toast("已复制清单");
     } catch {
       toast("复制失败，请长按手动选择");

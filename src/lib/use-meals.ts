@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useDuo } from "./duo-store";
 import { isMealOver } from "./meal-time";
 import type { Meal } from "./protocol";
 import { useCart } from "./store";
@@ -21,21 +22,41 @@ function useMinuteClock(): number {
 }
 
 /**
- * 快照里的订单（就餐日期 >= 今天）按饭点拆成两组：
+ * 快照里的订单（就餐日期 >= 今天）按状态拆组：
  * - upcoming：还没到饭点结束，显示在备菜页、算进买菜清单
- * - finishedToday：今天已经过了饭点的，显示在订单页最上面（按时间倒序）
+ * - finishedToday：今天已经过了饭点的
+ * - reviewableToday：今天已过饭点 或 整餐全部已出餐的（订单页立即可评价、进排行榜）
  */
-export function useMealsSplit(): { upcoming: Meal[]; finishedToday: Meal[] } {
+export function useMealsSplit(): {
+  upcoming: Meal[];
+  finishedToday: Meal[];
+  reviewableToday: Meal[];
+} {
   const meals = useCart((s) => s.meals);
   const today = useCart((s) => s.today);
+  const cookMarks = useDuo((s) => s.cookMarks);
   const now = useMinuteClock();
   return useMemo(() => {
     const upcoming: Meal[] = [];
     const finishedToday: Meal[] = [];
+    const reviewableToday: Meal[] = [];
     for (const m of meals) {
-      (isMealOver(m.mealDate, m.slot, now, today) ? finishedToday : upcoming).push(m);
+      const over = isMealOver(m.mealDate, m.slot, now, today);
+      const allServed =
+        m.items.length > 0 &&
+        m.items.every((it) => cookMarks[`${m.id}:${it.dishId}`]?.status === "served");
+      if (over) {
+        finishedToday.push(m);
+        reviewableToday.push(m);
+      } else {
+        upcoming.push(m);
+        if (allServed) reviewableToday.push(m);
+      }
     }
     finishedToday.sort((a, b) => b.slot - a.slot);
-    return { upcoming, finishedToday };
-  }, [meals, today, now]);
+    reviewableToday.sort((a, b) =>
+      a.mealDate === b.mealDate ? b.slot - a.slot : a.mealDate > b.mealDate ? -1 : 1,
+    );
+    return { upcoming, finishedToday, reviewableToday };
+  }, [meals, today, now, cookMarks]);
 }

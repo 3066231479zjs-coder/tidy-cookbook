@@ -109,13 +109,23 @@ export function OrderConfirmSheet({
 
       if (ack.ok) {
         haptic(25);
-        // 双人版：备注随订单保存，下单自动通知做饭的人
-        if (ack.mealId) saveOrderNotes(ack.mealId);
+        // 双人版：备注随订单保存，下单自动通知做饭的人（如果是厨师自己下单则通知对方）
+        const notifyTarget = cook.id !== duoMe.id ? cook.id : partner.id;
+        const dishSummaries = snapshot.map(
+          (i) => i.name + (dishNotes[i.dishId] ? `（${dishNotes[i.dishId]}）` : ""),
+        );
+        const noteText = mealNote.trim();
+        if (ack.mealId) {
+          saveOrderNotes(
+            ack.mealId,
+            snapshot.map((i) => i.dishId),
+          );
+        }
         notify({
-          to: partner.id,
+          to: notifyTarget,
           from: duoMe.name,
-          title: `${duoMe.name} 下单啦，${pickText}交给你`,
-          body: `${snapshot.map((i) => i.name + (dishNotes[i.dishId] ? `（${dishNotes[i.dishId]}）` : "")).join("、")}${mealNote ? `；整单备注：${mealNote}` : ""}`,
+          title: `${duoMe.name} 下单啦 · ${pickText}`,
+          body: `${dishSummaries.join("、")}${noteText ? `；整单备注：${noteText}` : ""}`,
           tab: "prep",
         });
         toast(`已下单 · ${pickText}`);

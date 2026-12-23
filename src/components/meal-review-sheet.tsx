@@ -239,13 +239,14 @@ function ReviewForm({
   );
 
   return (
-    <div className="no-scrollbar flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-      <div className="flex items-baseline justify-between border-b border-line/60 pb-3">
-        <Drawer.Title className="font-display text-[19px] tracking-wider text-ink">点评</Drawer.Title>
-        <Drawer.Description className="text-[12px] text-ink-3 tabular-nums">
-          {mealTitle(meal.mealDate, meal.slot, today)}
-        </Drawer.Description>
-      </div>
+    <>
+      <div className="no-scrollbar flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
+        <div className="flex items-baseline justify-between border-b border-line/60 pb-3">
+          <Drawer.Title className="font-display text-[19px] tracking-wider text-ink">点评</Drawer.Title>
+          <Drawer.Description className="text-[12px] text-ink-3 tabular-nums">
+            {mealTitle(meal.mealDate, meal.slot, today)}
+          </Drawer.Description>
+        </div>
 
       {/* 总体评分 */}
       <div className="flex flex-col items-center py-5">
@@ -307,72 +308,78 @@ function ReviewForm({
         )}
       </div>
 
-      {/* 文字点评 */}
-      <div className="mt-5">
-        <label htmlFor={`review-${meal.id}`} className="text-[12px] font-medium text-ink-3">
-          文字点评
-        </label>
-        <textarea
-          id={`review-${meal.id}`}
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          placeholder="来点评一下吧～"
-          rows={3}
-          maxLength={200}
-          className="mt-1.5 w-full resize-none rounded-xl border border-line bg-card p-3 text-[13px] text-ink placeholder:text-ink-3/60 focus:border-accent focus:outline-none"
-        />
+        {/* 文字点评 */}
+        <div className="mt-5">
+          <label htmlFor={`review-${meal.id}`} className="text-[12px] font-medium text-ink-3">
+            文字点评
+          </label>
+          <textarea
+            id={`review-${meal.id}`}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="来点评一下吧～"
+            rows={3}
+            maxLength={200}
+            className="mt-1.5 w-full resize-none rounded-xl border border-line bg-card p-3 text-[13px] text-ink placeholder:text-ink-3/60 focus:border-accent focus:outline-none"
+          />
+        </div>
       </div>
 
-      {/* 底部操作 */}
-      <div className="mt-5 flex items-center gap-2.5">
-        {confirmDelete ? (
-          <>
-            <button
-              key="cancel"
-              type="button"
-              onClick={() => setConfirmDelete(false)}
-              className="h-12 flex-1 rounded-full border border-line bg-card text-[15px] text-ink-2 transition active:scale-[0.99]"
-            >
-              取消
-            </button>
-            <button
-              key="confirm"
-              type="button"
-              disabled={busy}
-              onClick={remove}
-              className="h-12 flex-1 rounded-full bg-chili text-[15px] font-medium text-white transition active:scale-[0.99] disabled:opacity-50"
-            >
-              {busy ? "正在删除…" : "确认删除"}
-            </button>
-          </>
-        ) : (
-          <>
-            {review && (
+      {/* 固定底栏：保存点评按钮始终可见可点，不被底部导航遮挡 */}
+      <div
+        className="shrink-0 border-t border-line bg-paper/95 px-5 pt-3 backdrop-blur-md"
+        style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 1rem)" }}
+      >
+        <div className="flex items-center gap-2.5">
+          {confirmDelete ? (
+            <>
               <button
-                key="trash"
+                key="cancel"
                 type="button"
-                aria-label="删除评价"
-                onClick={() => {
-                  haptic(6);
-                  setConfirmDelete(true);
-                }}
-                className="grid size-12 shrink-0 place-items-center rounded-full border border-line bg-card text-chili transition active:scale-90"
+                onClick={() => setConfirmDelete(false)}
+                className="h-12 flex-1 rounded-full border border-line bg-card text-[15px] text-ink-2 transition active:scale-[0.99]"
               >
-                <Trash size={18} />
+                取消
               </button>
-            )}
-            <button
-              key="save"
-              type="button"
-              disabled={busy}
-              onClick={submit}
-              className="h-12 flex-1 rounded-full bg-accent text-[15px] font-medium tracking-wide text-white transition active:scale-[0.99] disabled:opacity-40"
-            >
-              {busy ? "正在保存…" : "保存点评"}
-            </button>
-          </>
-        )}
+              <button
+                key="confirm"
+                type="button"
+                disabled={busy}
+                onClick={remove}
+                className="h-12 flex-1 rounded-full bg-chili text-[15px] font-medium text-white transition active:scale-[0.99] disabled:opacity-50"
+              >
+                {busy ? "正在删除…" : "确认删除"}
+              </button>
+            </>
+          ) : (
+            <>
+              {review && (
+                <button
+                  key="trash"
+                  type="button"
+                  aria-label="删除评价"
+                  onClick={() => {
+                    haptic(6);
+                    setConfirmDelete(true);
+                  }}
+                  className="grid size-12 shrink-0 place-items-center rounded-full border border-line bg-card text-chili transition active:scale-90"
+                >
+                  <Trash size={18} />
+                </button>
+              )}
+              <button
+                key="save"
+                type="button"
+                disabled={busy}
+                onClick={submit}
+                className="h-12 flex-1 rounded-full bg-accent text-[15px] font-medium tracking-wide text-white transition active:scale-[0.99] disabled:opacity-40"
+              >
+                {busy ? "正在保存…" : "保存点评"}
+              </button>
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

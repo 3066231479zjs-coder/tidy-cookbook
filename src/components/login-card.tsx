@@ -99,7 +99,7 @@ function Field({
 }) {
   return (
     <label className="flex items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5">
-      <span className="w-[42px] shrink-0 text-[11.5px] text-ink-3">{label}</span>
+      <span className="w-[56px] shrink-0 whitespace-nowrap text-[12px] text-ink-3">{label}</span>
       <input
         type={type}
         value={value}

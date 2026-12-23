@@ -2,6 +2,7 @@
 
 import { authHeaders } from "./auth-store";
 import { useDishRatings } from "./dish-rating-store";
+import { getMyDuoName } from "./duo-store";
 import { useHeatmap } from "./heatmap-store";
 import { useHistory } from "./history-store";
 import type { MealReview } from "./protocol";
@@ -49,6 +50,7 @@ export async function saveReview(mealId: string, draft: ReviewDraft): Promise<Me
     tags: draft.tags,
     dishRatings,
     comment: draft.comment.trim(),
+    reviewedBy: getMyDuoName(),
   })) as { review: MealReview };
   useHistory.getState().updateReview(mealId, json.review);
   void useHeatmap.getState().refresh();

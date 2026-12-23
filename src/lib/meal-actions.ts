@@ -6,6 +6,7 @@
  */
 
 import { toast } from "sonner";
+import { getMyDuoName } from "./duo-store";
 import { useHistory } from "./history-store";
 import type { Slot } from "./meal-time";
 import { useCart } from "./store";
@@ -34,7 +35,7 @@ export async function placeOrder(p: {
   slot: Slot;
   items: Lines;
 }): Promise<Ack> {
-  const ack = await request({ type: "placeOrder", ...p });
+  const ack = await request({ type: "placeOrder", ...p, orderedByName: getMyDuoName() });
   if (ack.ok) refreshIfPast(p.date);
   return ack;
 }

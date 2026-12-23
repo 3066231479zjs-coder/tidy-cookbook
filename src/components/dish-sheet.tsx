@@ -9,6 +9,7 @@ import { CUSTOM_CONFIGS } from "@/data/custom-options";
 import { getDish } from "@/data/dishes";
 import { catTheme, NON_MEAL, spicyLabel } from "@/lib/theme";
 import { useCustomModal } from "@/lib/custom-modal-store";
+import { useDuo } from "@/lib/duo-store";
 import { useCart } from "@/lib/store";
 import { useDishRatings } from "@/lib/dish-rating-store";
 import { useDishSheet } from "@/lib/ui-store";
@@ -40,6 +41,8 @@ export function DishSheet() {
   const [n, setN] = useState(1);
   const [editing, setEditing] = useState(false);
 
+  useDuo((s) => s.customDishes);
+  useDuo((s) => s.deletedDishIds);
   const dish = dishId ? getDish(dishId) : undefined;
   const isCustomizable = dishId ? !!CUSTOM_CONFIGS[dishId] : false;
   const orderCount = useCart((s) => (dish ? s.stats[dish.id] || 0 : 0));
@@ -262,7 +265,15 @@ export function DishSheet() {
           )}
         </Drawer.Content>
       </Drawer.Portal>
-      {editing && dish && <DishEditor dish={dish} onClose={() => setEditing(false)} />}
+      {editing && dish && (
+        <DishEditor
+          dish={dish}
+          onClose={() => {
+            setEditing(false);
+            if (useDuo.getState().deletedDishIds.includes(dish.id)) close();
+          }}
+        />
+      )}
     </Drawer.Root>
   );
 }

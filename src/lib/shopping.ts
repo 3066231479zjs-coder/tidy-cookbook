@@ -1,5 +1,6 @@
 import { getDish } from "@/data/dishes";
 import type { Dish, IngredientGroup } from "@/data/types";
+import { normalizeUnit } from "./duo-store";
 import type { BoughtMark, Meal } from "./protocol";
 
 export type ShopItem = {
@@ -97,8 +98,14 @@ function build(
         if (mealId) e.mealIds.add(mealId);
 
         const p = parseAmount(it.amount);
-        if (p) e.nums.set(p[1], (e.nums.get(p[1]) ?? 0) + p[0] * qty);
-        else if (it.amount) e.texts.add(it.amount);
+        if (p) {
+          if (p[1]) {
+            const { base, factor } = normalizeUnit(p[1]);
+            e.nums.set(base, (e.nums.get(base) ?? 0) + p[0] * qty * factor);
+          } else {
+            e.nums.set("", (e.nums.get("") ?? 0) + p[0] * qty);
+          }
+        } else if (it.amount) e.texts.add(it.amount);
       }
     }
   }

@@ -73,7 +73,7 @@ export type Snapshot = {
 
 /** 点菜单操作：断网可排队，重放幂等（qty 为绝对值） */
 export type CartOp =
-  | { type: "set"; dishId: string; qty: number; ts: number }
+  | { type: "set"; dishId: string; qty: number; ts: number; addedByName?: string }
   | { type: "removeMany"; dishIds: string[]; ts: number }
   | { type: "clear"; ts: number };
 
@@ -83,7 +83,14 @@ export type CartOp =
  */
 export type RequestOp =
   /** 下单：把 items 从点菜单移进 (date, slot) 的订单；该餐已有订单就合并（份数相加） */
-  | { type: "placeOrder"; reqId: string; date: string; slot: Slot; items: { dishId: string; qty: number }[] }
+  | {
+      type: "placeOrder";
+      reqId: string;
+      date: string;
+      slot: Slot;
+      items: { dishId: string; qty: number }[];
+      orderedByName?: string;
+    }
   /**
    * 保存订单：整单覆盖。rev 不等于当前版本就拒绝（reason: "conflict"）。
    * 改到已有订单的另一餐时，两单合并到目标单，原单删除。items 为空等同删除。
