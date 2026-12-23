@@ -314,27 +314,53 @@ function HomePanel({
 
   const unreadCount = notifications.filter((n) => !n.read && n.to === me.id).length;
 
-  // 合并所有待做餐次的菜品状态，避免第二餐开火时画面不切换
+  // 选取当前最相关的餐次：优先有菜正在做的餐次，其次已开始出餐的餐次，最后最近一餐待做
+  const activeMeal = useMemo(() => {
+    const withCooking = upcoming.find((m) =>
+      m.items.some((it) => cookMarks[`${m.id}:${it.dishId}`]?.status === "cooking"),
+    );
+    if (withCooking) return withCooking;
+    const withServed = upcoming.find((m) =>
+      m.items.some((it) => cookMarks[`${m.id}:${it.dishId}`]?.status === "served"),
+    );
+    if (withServed) return withServed;
+    return upcoming[0];
+  }, [upcoming, cookMarks]);
+
   const items = useMemo(
     () =>
-      upcoming.flatMap((m) =>
-        m.items
-          .map((it) => ({
-            key: `${m.id}:${it.dishId}`,
-            dish: getDish(it.dishId),
-            status: cookMarks[`${m.id}:${it.dishId}`]?.status ?? "todo",
-          }))
-          .filter((x): x is { key: string; dish: NonNullable<typeof x.dish>; status: "todo" | "cooking" | "served" } => !!x.dish),
-      ),
-    [upcoming, cookMarks],
+      (activeMeal?.items ?? [])
+        .map((it) => ({
+          key: `${activeMeal!.id}:${it.dishId}`,
+          dish: getDish(it.dishId),
+          status: cookMarks[`${activeMeal!.id}:${it.dishId}`]?.status ?? "todo",
+        }))
+        .filter(
+          (
+            x,
+          ): x is {
+            key: string;
+            dish: NonNullable<typeof x.dish>;
+            status: "todo" | "cooking" | "served";
+          } => !!x.dish,
+        ),
+    [activeMeal, cookMarks],
   );
   const todo = items.filter((x) => x.status === "todo");
   const cooking = items.filter((x) => x.status === "cooking");
   const served = items.filter((x) => x.status === "served");
 
-  // 正在做菜（或刚出餐开饭）切到厨房做菜场景；没有做菜时切到客厅两人躺沙发看电视场景
+  // 三场景自动切换：
+  // 1. allServed（本餐全部出餐，无待做无在做）→ 餐桌摆满热菜、两个人都坐着吃饭（dining）
+  // 2. 正在做菜 或 还有菜没做完（已有部分出餐且仍有待做）→ 继续站着在灶台做饭（kitchen）
+  // 3. 还没开火 / 厨房空闲 → 客厅两人躺沙发看电视（living）
   const isCookingNow = cooking.length > 0;
-  const inKitchenScene = isCookingNow || served.length > 0;
+  const allServed = items.length > 0 && todo.length === 0 && cooking.length === 0 && served.length === items.length;
+  const sceneMode: "kitchen" | "dining" | "living" = allServed
+    ? "dining"
+    : isCookingNow || served.length > 0
+      ? "kitchen"
+      : "living";
 
   const pickJob = (job: "order" | "cook") => {
     haptic(10);
@@ -348,39 +374,52 @@ function HomePanel({
     onClose();
   };
 
-  const sceneLine = isCookingNow
-    ? `正在做 ${cooking[0].dish.name}${cooking.length > 1 ? ` 等 ${cooking.length} 道` : ""}`
-    : served.length > 0
-      ? `已出餐 ${served.length}/${items.length}`
-      : todo.length > 0
-        ? `客厅看电视中 · 有 ${todo.length} 道待做`
-        : "客厅看电视中 · 厨房空闲";
+  const sceneLine =
+    sceneMode === "dining"
+      ? `开饭啦 · ${served.length} 道全上桌`
+      : isCookingNow
+        ? `正在做 ${cooking[0].dish.name}${cooking.length > 1 ? ` 等 ${cooking.length} 道` : ""}`
+        : sceneMode === "kitchen"
+          ? `已出餐 ${served.length}/${items.length} · 还有 ${todo.length} 道待做`
+          : todo.length > 0
+            ? `客厅看电视中 · 有 ${todo.length} 道待做`
+            : "客厅看电视中 · 厨房空闲";
 
   return (
     <section aria-label="咱们家" className="border-b border-line/70 pb-3.5">
-      {/* 全覆盖贴边双场景水彩画：做菜时进厨房（锅勺翻炒+热气+动态菜名+油烟机便签），空闲时在客厅躺沙发看电视 */}
+      {/* 全覆盖贴边三场景水彩画：做菜/未做完站灶台、全部出餐坐桌吃饭、空闲客厅躺沙发看电视 */}
       <div
-        data-home-scene={inKitchenScene ? "kitchen" : "living"}
+        data-home-scene={sceneMode}
         className="relative aspect-[4/3] w-full overflow-hidden bg-paper"
       >
-        {/* 厨房做菜场景底图 */}
+        {/* 场景 1：厨房站着做菜底图 */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/home-cooking.webp"
           alt="咱们家厨房做菜"
           className={cn(
             "absolute inset-0 block size-full object-cover transition-opacity duration-500",
-            inKitchenScene ? "opacity-100" : "pointer-events-none opacity-0",
+            sceneMode === "kitchen" ? "opacity-100" : "pointer-events-none opacity-0",
           )}
         />
-        {/* 客厅躺沙发看电视场景底图 */}
+        {/* 场景 2：全部出餐，菜端上桌两人同桌吃饭底图 */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/home-dining.webp"
+          alt="全部出餐，两人坐着一起吃饭"
+          className={cn(
+            "absolute inset-0 block size-full object-cover transition-opacity duration-500",
+            sceneMode === "dining" ? "opacity-100" : "pointer-events-none opacity-0",
+          )}
+        />
+        {/* 场景 3：空闲客厅两人躺沙发看电视底图 */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/home-idle.webp"
           alt="咱们家客厅一起躺沙发看电视"
           className={cn(
             "absolute inset-0 block size-full object-cover transition-opacity duration-500",
-            !inKitchenScene ? "opacity-100" : "pointer-events-none opacity-0",
+            sceneMode === "living" ? "opacity-100" : "pointer-events-none opacity-0",
           )}
         />
 
@@ -388,16 +427,16 @@ function HomePanel({
         <div className="pointer-events-none absolute inset-x-0 top-0 h-11 bg-gradient-to-b from-paper/90 to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-paper/90 to-transparent" />
 
-        {/* 右侧窗光微动（两场景窗户同在右侧） */}
+        {/* 右侧窗光微动（三场景窗户同在右侧） */}
         <div className="duo-sun pointer-events-none absolute top-[12%] right-[3%] h-36 w-36 bg-[radial-gradient(circle_at_top_right,rgba(255,220,145,0.48),transparent_72%)]" />
 
         <h2 className="pointer-events-none absolute top-2 left-3.5 font-display text-[18px] tracking-wider text-ink drop-shadow-[0_1px_0_rgba(255,253,248,0.9)]">
           咱们家
         </h2>
 
-        {inKitchenScene ? (
+        {sceneMode === "kitchen" && (
           <>
-            {/* ── 厨房做菜场景动态叠加层（精准对齐 home-cooking.webp） ── */}
+            {/* ── 厨房做菜场景动态叠加层（正在做菜 或 还有菜没做完继续站着做饭） ── */}
 
             {/* 1. 左上油烟机便利贴：紧贴油烟机木面，动态显示当前待做菜品（最多 2 张） */}
             {todo.length > 0 && (
@@ -420,14 +459,14 @@ function HomePanel({
               </div>
             )}
 
-            {/* 2. 男生头顶动态对话气泡：手绘小炒锅图标 + 正在做什么菜 */}
-            {(isCookingNow || served.length > 0) && (
+            {/* 2. 男生头顶动态对话气泡：正在做什么菜 / 准备做下一道 */}
+            {(isCookingNow || todo.length > 0) && (
               <div className="pointer-events-none absolute top-[15.5%] left-[30.5%] max-w-[44%]">
                 <div className="relative flex items-center gap-1.5 rounded-xl border border-[#d6c7ad] bg-card/95 px-2.5 py-1.5 shadow-sm">
                   <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#f5e7cf]">
                     <svg viewBox="0 0 24 24" className="size-4.5" aria-hidden>
                       <circle cx="10" cy="11" r="6.5" fill="#463b33" stroke="#2c241e" strokeWidth="1.4" />
-                      <circle cx="10" cy="11" r="4.5" fill={isCookingNow ? "#c4562c" : "#5f8c55"} />
+                      <circle cx="10" cy="11" r="4.5" fill={isCookingNow ? "#c4562c" : "#c79a4c"} />
                       <circle cx="8.5" cy="9.8" r="1.1" fill="#f3c56d" />
                       <circle cx="11.6" cy="11.8" r="1" fill="#e89a45" />
                       <path d="M15 15.5 L20.5 20.5" stroke="#5c4028" strokeWidth="2.4" strokeLinecap="round" />
@@ -435,10 +474,10 @@ function HomePanel({
                   </span>
                   <div className="min-w-0 leading-tight">
                     <span className="block text-[9.5px] text-ink-3">
-                      {isCookingNow ? "正在做：" : "开饭啦："}
+                      {isCookingNow ? "正在做：" : "下一道："}
                     </span>
                     <span className="block truncate font-display text-[12px] font-medium text-ink">
-                      {isCookingNow ? cooking[0].dish.name : served[0].dish.name}
+                      {isCookingNow ? cooking[0].dish.name : todo[0].dish.name}
                     </span>
                   </div>
                   <span
@@ -526,7 +565,7 @@ function HomePanel({
               </>
             )}
 
-            {/* 4. 炒锅飘动热气（做菜时浓郁快速升腾，刚出餐时留一丝余温轻烟） */}
+            {/* 4. 炒锅飘动热气（做菜时浓郁快速升腾，刚出一道待下一道时留一丝余温轻烟） */}
             <div
               className="pointer-events-none absolute top-[39%] left-[18%] flex -translate-x-1/2 items-end gap-1"
               aria-hidden
@@ -580,7 +619,7 @@ function HomePanel({
               z
             </span>
 
-            {/* 7. 已出餐菜名标签（摆在圆桌下方） */}
+            {/* 7. 已先出餐的菜名标签（摆在圆桌下方） */}
             {served.length > 0 && (
               <span className="pointer-events-none absolute bottom-[6%] left-[64%] flex max-w-[56%] -translate-x-1/2 flex-wrap justify-center gap-1">
                 {served.slice(0, 4).map((x) => (
@@ -594,7 +633,95 @@ function HomePanel({
               </span>
             )}
           </>
-        ) : (
+        )}
+
+        {sceneMode === "dining" && (
+          <>
+            {/* ── 全部出餐 · 两人同桌吃饭动态叠加层（精准对齐 home-dining.webp） ── */}
+
+            {/* 1. 开饭啦温馨胶囊（置于厨房中部留白墙面，绝不遮挡人物） */}
+            <div className="pointer-events-none absolute top-[21%] left-[44%] -translate-x-1/2">
+              <div className="flex items-center gap-1.5 rounded-full border border-[#d6c7ad] bg-card/95 px-3 py-1 shadow-sm">
+                <span className="size-2 rounded-full bg-accent" />
+                <span className="font-display text-[12px] font-medium tracking-wider text-ink">
+                  开饭啦
+                </span>
+                <span className="text-[10.5px] text-ink-3">共 {served.length} 道</span>
+              </div>
+            </div>
+
+            {/* 2. 圆桌热菜与汤碗上飘起的轻柔热气 */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute top-[50%] left-[65%] flex -translate-x-1/2 gap-3"
+            >
+              {[0, 1, 2].map((i) => (
+                <svg
+                  key={i}
+                  viewBox="0 0 12 32"
+                  className="duo-steam-idle h-7 w-2.5"
+                  style={{ animationDelay: `${i * 0.85}s` }}
+                >
+                  <path
+                    d="M6 30 C2 23, 10 16, 5 9 C3 5, 7 2, 6 1"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.85)"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              ))}
+            </div>
+
+            {/* 3. 两人同桌间的粉色飘动小爱心 */}
+            <div
+              className="pointer-events-none absolute top-[38%] left-[63.5%] flex -translate-x-1/2 gap-1.5"
+              aria-hidden
+            >
+              <span className="duo-heart text-[15px] text-[#e87993]">♥</span>
+              <span
+                className="duo-heart text-[12px] text-[#f29bb0]"
+                style={{ animationDelay: "0.9s" }}
+              >
+                ♥
+              </span>
+            </div>
+
+            {/* 4. 右下角橘猫打盹 Zzz */}
+            <span
+              className="duo-zzz pointer-events-none absolute top-[60%] left-[90%] text-[12px] font-semibold text-ink-3"
+              aria-hidden
+            >
+              Z
+            </span>
+            <span
+              className="duo-zzz pointer-events-none absolute top-[57%] left-[93%] text-[9.5px] font-medium text-ink-3"
+              style={{ animationDelay: "1.05s" }}
+              aria-hidden
+            >
+              z
+            </span>
+
+            {/* 5. 上桌的全部菜名标签（排在圆桌下方） */}
+            <span className="pointer-events-none absolute bottom-[5%] left-[64%] flex max-w-[64%] -translate-x-1/2 flex-wrap justify-center gap-1">
+              {served.slice(0, 4).map((x) => (
+                <span
+                  key={x.key}
+                  className="rounded-full bg-accent/95 px-2 py-0.5 text-[10px] text-white shadow-sm"
+                >
+                  {x.dish.name}
+                </span>
+              ))}
+              {served.length > 4 && (
+                <span className="rounded-full bg-card/90 px-2 py-0.5 text-[10px] text-ink-2 shadow-sm">
+                  +{served.length - 4}
+                </span>
+              )}
+            </span>
+          </>
+        )}
+
+        {sceneMode === "living" && (
           <>
             {/* ── 空闲场景动态叠加层：客厅两人躺沙发看电视（精准对齐 home-idle.webp） ── */}
 
