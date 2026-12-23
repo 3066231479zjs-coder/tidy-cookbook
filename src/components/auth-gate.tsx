@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-store";
 import { useCart } from "@/lib/store";
 import { onSyncStatus, startSync } from "@/lib/sync";
+import { startDuoSync } from "@/lib/duo-store";
 import { LoginCard } from "./login-card";
 
 /**
@@ -23,7 +24,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!me) return;
     useCart.getState().setOnDenied((reason) => toast(reason));
-    return startSync();
+    const stopSync = startSync();
+    const stopDuo = startDuoSync();
+    return () => { stopSync(); stopDuo(); };
   }, [me]);
 
   // 网络状态监听：日常完全静默；首屏加载或刷新不提示；仅在使用过程中真正断线重连后轻提示一次

@@ -4,14 +4,15 @@
  * 双人版状态层（慧厨时光·双人版改动）。
  *
  * 原项目的数据层是 Cloudflare D1 + Durable Objects（点菜单/订单实时同步），
- * 双人版新增的身份、分工、库存、出餐状态、通知、备注、菜品增删改先落在这里，
- * 用 Zustand persist 存 localStorage；D1 侧对应表结构见 migrations/0010_duo.sql，
- * 后续把本 store 的 action 换成 Worker 协议即可跨设备同步，UI 不用改。
+ * 双人版新增的身份、分工、库存、出餐状态、通知、备注、菜品增删改落在这里：
+ * Zustand persist 存 localStorage 做离线缓存，同时整包同步到自托管后端
+ * （GET/PUT /api/duo + WebSocket 广播，见 server/app.py）；myId 只存本机不上传。
  */
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Dish } from "@/data/types";
 import { registerCustomDishes } from "@/data/dishes";
+import { authHeaders } from "./auth-store";
 
 export type MemberId = "a" | "b";
 export type Member = { id: MemberId; name: string; color: string };
@@ -286,4 +287,73 @@ export function useDuoPeople() {
   const cook = members.find((m) => m.id === cookId)!;
   const eater = members.find((m) => m.id !== cookId)!;
   return { members, myId, me, partner, cook, eater, iAmCook: cook.id === me.id };
+}
+
+// ── 服务端同步（自托管后端 /api/duo）──
+const SYNC_FIELDS = [
+  "members", "cookId", "inventoryCategories", "inventory", "customDishes",
+  "hiddenDishIds", "deletedDishIds", "dishNotes", "mealNote", "orderNotes",
+  "cookMarks", "notifications",
+] as const;
+type DuoPayload = Pick<DuoState, (typeof SYNC_FIELDS)[number]>;
+const clientId = uid();
+let applyingRemote = false;
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+let lastPushed = "";
+
+function payloadOf(s: DuoState): DuoPayload {
+  const out = {} as Record<string, unknown>;
+  for (const k of SYNC_FIELDS) out[k] = s[k];
+  return out as DuoPayload;
+}
+
+async function pushDuo() {
+  const payload = payloadOf(useDuo.getState());
+  const body = JSON.stringify({ state: payload, clientId });
+  if (body === lastPushed) return;
+  try {
+    const r = await fetch("/api/duo", {
+      method: "PUT", credentials: "same-origin",
+      headers: authHeaders({ "Content-Type": "application/json" }), body,
+    });
+    if (r.ok) lastPushed = body;
+  } catch { /* 离线先存本地，下次变更再推 */ }
+}
+
+function schedulePush() {
+  if (applyingRemote) return;
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => void pushDuo(), 400);
+}
+
+/** WebSocket 收到对方的双人状态 */
+export function handleDuoRemote(state: unknown, from: string) {
+  if (from === clientId || !state || typeof state !== "object") return;
+  applyingRemote = true;
+  try {
+    const patch = {} as Record<string, unknown>;
+    for (const k of SYNC_FIELDS) {
+      if (k in (state as Record<string, unknown>)) patch[k] = (state as Record<string, unknown>)[k];
+    }
+    useDuo.setState(patch as Partial<DuoState>);
+    registerCustomDishes(useDuo.getState().customDishes);
+    lastPushed = JSON.stringify({ state: payloadOf(useDuo.getState()), clientId });
+  } finally {
+    applyingRemote = false;
+  }
+}
+
+/** 登录后启动：先拉服务端状态（没有就把本地推上去），之后本地变更自动推送 */
+export function startDuoSync() {
+  void (async () => {
+    try {
+      const r = await fetch("/api/duo", { credentials: "same-origin", headers: authHeaders() });
+      if (r.ok) {
+        const { state } = (await r.json()) as { state: DuoPayload | null };
+        if (state) handleDuoRemote(state, "server");
+        else void pushDuo();
+      }
+    } catch { /* 离线用本地缓存 */ }
+  })();
+  return useDuo.subscribe(schedulePush);
 }

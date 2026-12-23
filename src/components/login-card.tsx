@@ -5,14 +5,11 @@ import Image from "next/image";
 import { setToken, useAuth, type Me } from "@/lib/auth-store";
 import { cn } from "@/lib/utils";
 
-type Mode = "login" | "register";
 
 export function LoginCard() {
   const setMe = useAuth((s) => s.setMe);
-  const [mode, setMode] = useState<Mode>("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -22,15 +19,11 @@ export function LoginCard() {
     setBusy(true);
     setErr("");
     try {
-      const body =
-        mode === "login"
-          ? { username, password }
-          : { username, password, displayName };
-      const r = await fetch(`/api/${mode}`, {
+      const r = await fetch(`/api/login`, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ username, password }),
       });
       const data = (await r.json()) as { user?: Me; token?: string; error?: string };
       if (!r.ok || !data.user) {
@@ -53,26 +46,23 @@ export function LoginCard() {
           <Image src="/logo-mark.webp" alt="" width={42} height={32} priority />
           慧厨时光
         </h1>
-        {mode === "login" && (
-          <p className="mt-2 text-[11.5px] leading-relaxed text-ink-3">登录后点菜单会在所有设备同步</p>
-        )}
+        <p className="mt-2 text-[11.5px] leading-relaxed text-ink-3">
+          两人共用同一个厨房口令，名字填自己的就行，第一次填会自动建好
+        </p>
 
         <form onSubmit={submit} className="mt-7 flex flex-col gap-2.5">
           <Field
-            label="用户名"
+            label="你的名字"
             value={username}
             onChange={setUsername}
             autoComplete="username"
           />
-          {mode === "register" && (
-            <Field label="显示名" value={displayName} onChange={setDisplayName} />
-          )}
           <Field
-            label="密码"
+            label="厨房口令"
             value={password}
             onChange={setPassword}
             type="password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            autoComplete="current-password"
           />
 
           {err && <p className="px-1 text-[11px] text-chili">{err}</p>}
@@ -85,20 +75,10 @@ export function LoginCard() {
               "active:scale-[0.98] disabled:opacity-40",
             )}
           >
-            {busy ? "请稍候…" : mode === "login" ? "登录" : "注册并登录"}
+            {busy ? "请稍候…" : "进入厨房"}
           </button>
         </form>
 
-        <button
-          type="button"
-          onClick={() => {
-            setMode(mode === "login" ? "register" : "login");
-            setErr("");
-          }}
-          className="mt-4 w-full text-center text-[11.5px] text-ink-3 underline underline-offset-4"
-        >
-          {mode === "login" ? "没有账号？注册一个" : "已经有账号了，去登录"}
-        </button>
       </div>
     </div>
   );

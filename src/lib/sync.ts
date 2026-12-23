@@ -19,6 +19,7 @@ import {
   type ServerMessage,
 } from "./protocol";
 import { setOpSink, useCart } from "./store";
+import { handleDuoRemote } from "./duo-store";
 
 export type SyncStatus = "offline" | "connecting" | "online";
 type Listener = (s: SyncStatus) => void;
@@ -186,6 +187,8 @@ export function connect() {
       st.onDenied?.(msg.reason ?? "没有权限");
       // 服务端拒绝了，拉一次权威状态把乐观更新回滚掉
       sock.send(JSON.stringify({ type: "pull" }));
+    } else if (msg.type === "duo") {
+      handleDuoRemote(msg.state, msg.from);
     } else if (msg.type === "reload") {
       handleReload();
     }

@@ -117,4 +117,6 @@ export type ServerMessage =
       mealId?: string;
     }
   | { type: "denied"; reason: string }
-  | { type: "reload" };
+  | { type: "reload" }
+  /** 双人状态整包广播（库存/通知/备注/出餐/分工），state 结构见 duo-store */
+  | { type: "duo"; state: unknown; updatedAt: number; from: string };

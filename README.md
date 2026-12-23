@@ -120,10 +120,9 @@
 - **备注**：点菜单页底部「继续点菜 / 确认下单」；每道菜口味备注（微辣 / 中辣 / 不要辣 / 少盐 / 不要香菜 /
   多放醋快捷标签 + 手写）与整单备注，厨师在出餐板和通知里可见。
 
-数据层说明：点菜单 / 订单仍走原项目 D1 + Durable Objects 实时同步；双人版新增状态（身份、库存、出餐、通知、
-备注、自定义菜）当前落在 `src/lib/duo-store.ts` 的 Zustand persist（localStorage），对应 D1 表结构已备好在
-`migrations/0010_duo.sql`，接上 Worker 协议即可跨设备同步。服务端登录（seed 账号）仍是原项目的厨房准入，
-双人身份是其上的「这台手机是谁」。
+数据层说明：点菜单 / 订单走实时同步协议（`src/lib/protocol.ts`）；双人版状态（分工、库存、出餐、通知、
+备注、自定义菜）在 `src/lib/duo-store.ts`，localStorage 做离线缓存并整包同步到后端
+（`GET/PUT /api/duo` + WebSocket 广播），两台手机实时一致；「我是谁」只存本机。
 
 ## 🛠️ 技术架构 (Tech Stack)
 
@@ -219,6 +218,31 @@ pnpm preview          # 在本地 Miniflare / Workers 完整运行时环境中�
 ```
 
 ---
+
+## 🏠 自托管部署（自己的服务器，推荐双人自用）
+
+不用 Cloudflare：`server/app.py` 是 Python 标准库单文件后端（http + sqlite3 + WebSocket，零依赖，
+常驻内存约 25MB），完整实现前端用到的全部接口：口令登录、`/api/me`、WebSocket 同步
+（点菜单/下单/改单/删单/买菜勾选）、历史/热力图/点评/单菜评分、双人状态同步。
+
+```bash
+pnpm build                                   # 静态前端在 out/
+KITCHEN_PASSCODE=你们的口令 PORT=18790 DATA_DIR=/opt/wow-kitchen/data \
+  python3 server/app.py                      # 后端只监听 127.0.0.1
+```
+
+Caddy 把静态目录和 `/api/*` 拼到同一域名（WebSocket 自动升级）：
+
+```caddy
+wow.example.com {
+    handle /api/* { reverse_proxy 127.0.0.1:18790 }
+    handle { root * /var/www/wow.example.com; file_server }
+}
+```
+
+登录是双人口令制：两人填同一个 `KITCHEN_PASSCODE`，名字各填自己的，第一次填自动建好；
+口令只放服务器环境变量，不要写进仓库。数据在 `DATA_DIR/kitchen.db`（SQLite），备份拷这个文件即可。
+`server/dishes.json` 是菜品名/食材表（买菜勾选校验用），改过 `src/data/raw.ts` 后重新生成。
 
 ## 🌐 私有化部署指南 (Cloudflare Deployment)
 
