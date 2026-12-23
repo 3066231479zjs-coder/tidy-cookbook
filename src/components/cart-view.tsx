@@ -85,7 +85,7 @@ export function CartView() {
   const setMealNote = useDuo((s) => s.setMealNote);
   const notify = useDuo((s) => s.notify);
   const cookMarks = useDuo((s) => s.cookMarks);
-  const { me: duoMe, partner, cook, eater, iAmCook } = useDuoPeople();
+  const { me: duoMe, partner, iAmCook, statusSummary } = useDuoPeople();
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const setActiveTab = useTabs((s) => s.setActiveTab);
 
@@ -114,7 +114,7 @@ export function CartView() {
   const openOrderConfirm = useGuard(() => {
     if (iAmCook) {
       haptic(6);
-      toast(`当前你是做饭身份，由 ${eater.name} 下单；下拉「咱们家」可切换「我来点菜」`);
+      toast("当前你是做饭模式，下拉「咱们家」切回「我来点菜」即可下单");
       return;
     }
     const dishIds = selecting ? picked : rows.map((r) => r.dish.id);
@@ -206,7 +206,7 @@ export function CartView() {
                 已下单：{mealTitle(lastOrder.date, lastOrder.slot, today)} · {lastOrder.count} 道
               </p>
               <p className="mt-2 text-[12.5px] leading-relaxed text-ink-3">
-                已通知 {cook.name}，可在上方随时查看出餐进度
+                已通知 {partner.name}，可在上方随时查看出餐进度
               </p>
               <div className="mt-6 flex items-center gap-2.5">
                 <button
@@ -338,7 +338,7 @@ export function CartView() {
         )}
       </header>
 
-      {/* 双人分工 + 唯一一个「提醒 TA」按钮 */}
+      {/* 双人状态 + 唯一一个「提醒 TA」按钮 */}
       <div className="mt-3.5 flex items-center gap-3 rounded-card border border-line bg-card px-3.5 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -348,11 +348,9 @@ export function CartView() {
                 iAmCook ? "bg-caramel-soft text-caramel" : "bg-accent-soft text-accent",
               )}
             >
-              {iAmCook ? "你是做饭人" : "你是点菜人"}
+              {iAmCook ? "做饭模式" : "点菜模式"}
             </span>
-            <p className="truncate text-[13px] text-ink">
-              {eater.name} 点菜 · {cook.name} 做饭
-            </p>
+            <p className="truncate text-[13px] text-ink">{statusSummary}</p>
           </div>
         </div>
         <button
@@ -619,7 +617,7 @@ export function CartView() {
               )}
             >
               <CookingPot size={17} weight="regular" />
-              {iAmCook ? `等 ${eater.name} 下单` : "确认下单"}
+              {iAmCook ? "切回点菜可下单" : "确认下单"}
             </button>
           </div>
         )}

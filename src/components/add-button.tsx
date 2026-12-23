@@ -21,7 +21,7 @@ export function AddButton({
   confirmRemove?: boolean;
 }) {
   const confirm = useConfirm((s) => s.confirm);
-  const { iAmCook, eater } = useDuoPeople();
+  const { iAmCook } = useDuoPeople();
   const qty = useCart((s) => s.items.find((i) => i.dishId === dish.id)?.qty ?? 0);
   const add = useCart((s) => s.add);
   const setQty = useCart((s) => s.setQty);
@@ -32,7 +32,7 @@ export function AddButton({
     e.stopPropagation();
     if (iAmCook) {
       haptic(6);
-      toast(`当前你是做饭身份，由 ${eater.name} 点菜；下拉「咱们家」可切换「我来点菜」`);
+      toast("当前你是做饭模式，下拉「咱们家」切回「我来点菜」即可加菜");
       return;
     }
     haptic();
@@ -45,7 +45,7 @@ export function AddButton({
     e.stopPropagation();
     if (iAmCook) {
       haptic(6);
-      toast(`当前你是做饭身份，由 ${eater.name} 点菜；下拉「咱们家」可切换「我来点菜」`);
+      toast("当前你是做饭模式，下拉「咱们家」切回「我来点菜」即可加菜");
       return;
     }
     if (confirmRemove && qty === 1) {

@@ -49,8 +49,9 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
   const markMealDeducted = useDuo((s) => s.markMealDeducted);
   const deduct = useDuo((s) => s.deductInventory);
   const notify = useDuo((s) => s.notify);
+  const setMyJob = useDuo((s) => s.setMyJob);
   useDuo((s) => s.customDishes);
-  const { me, partner, cook, eater, iAmCook } = useDuoPeople();
+  const { me, partner, iAmCook, statusSummary } = useDuoPeople();
   const setActiveTab = useTabs((s) => s.setActiveTab);
 
   // 记录库存不足的餐次与缺口提示，方便补齐库存后一键重试
@@ -90,13 +91,13 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
 
   const advance = (meal: Meal, dishId: string, dishName: string, status: CookStatus) => {
     if (!iAmCook) {
-      toast(`当前你是点菜人，仅 ${cook.name}（做饭）可操作出餐进度`);
+      toast("当前你是点菜模式，切到「我来做饭」即可操作出餐");
       return;
     }
     haptic(10);
     setCookStatus(meal.id, dishId, status, me.name);
-    // 通知点菜的人（如果点菜人正好是当前设备，则通知对方）
-    const notifyTarget = eater.id !== me.id ? eater.id : partner.id;
+    // 始终通知另一位成员（双向实时推送，不受对方当前模式限制）
+    const notifyTarget = partner.id;
 
     if (status === "cooking") {
       notify({
@@ -150,19 +151,28 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
             iAmCook ? "bg-accent-soft text-accent" : "bg-paper-2 text-ink-3",
           )}
         >
-          {iAmCook ? "由你做饭" : "点菜视角"}
+          {iAmCook ? "做饭模式" : "点菜模式"}
         </span>
-        <span className="truncate text-[11px] text-ink-3">
-          {eater.name} 点菜 · {cook.name} 做饭
-        </span>
+        <span className="truncate text-[11px] text-ink-3">{statusSummary}</span>
         <span className="ml-auto shrink-0 text-[11.5px] tabular-nums text-ink-2">
           {totalServed}/{totalItems}
         </span>
       </div>
       {!iAmCook && (
-        <p className="mt-2 rounded-lg bg-paper-2/70 px-2.5 py-1.5 text-[11px] text-ink-3">
-          当前你是点菜身份，仅做饭人（{cook.name}）可推进做菜进度；如需切换请下拉「咱们家」
-        </p>
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-paper-2/70 px-2.5 py-1.5 text-[11px] text-ink-3">
+          <span>当前为点菜模式，仅查看进度</span>
+          <button
+            type="button"
+            onClick={() => {
+              haptic(8);
+              setMyJob("cook");
+              toast("已切换为你的做饭模式");
+            }}
+            className="shrink-0 rounded-full bg-card px-2.5 py-0.5 text-[11px] font-medium text-accent shadow-2xs active:scale-95"
+          >
+            切为我来做饭
+          </button>
+        </div>
       )}
 
       <div className="mt-2.5 space-y-3">

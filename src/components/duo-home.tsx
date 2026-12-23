@@ -248,7 +248,7 @@ function IdentityPicker() {
       <div className="w-full max-w-[360px] rounded-2xl border border-line bg-paper p-5 shadow-xl">
         <h2 className="font-display text-[19px] tracking-wider text-ink">你是谁？</h2>
         <p className="mt-1 text-[12.5px] leading-relaxed text-ink-3">
-          这台手机只选一次，之后记住。名字可以先改好。
+          这台手机只选一次，之后记住。另一台手机用同一个厨房口令进来选另一位，两边就会互相收通知。
         </p>
         <div className="mt-4 space-y-3">
           {members.map((m) => (
@@ -296,7 +296,7 @@ function HomePanel({
   onClose: () => void;
   onOpenCenter: () => void;
 }) {
-  const { members, me, partner, cook, eater, iAmCook } = useDuoPeople();
+  const { members, me, partner, iAmCook, statusSummary } = useDuoPeople();
   const setMyJob = useDuo((s) => s.setMyJob);
   const renameMember = useDuo((s) => s.renameMember);
   const chooseMe = useDuo((s) => s.chooseMe);
@@ -314,129 +314,316 @@ function HomePanel({
 
   const unreadCount = notifications.filter((n) => !n.read && n.to === me.id).length;
 
-  const meal = upcoming[0];
+  // 合并所有待做餐次的菜品状态，避免第二餐开火时画面不切换
   const items = useMemo(
     () =>
-      (meal?.items ?? [])
-        .map((it) => ({
-          dish: getDish(it.dishId),
-          status: cookMarks[`${meal.id}:${it.dishId}`]?.status ?? "todo",
-        }))
-        .filter((x) => x.dish),
-    [meal, cookMarks],
+      upcoming.flatMap((m) =>
+        m.items
+          .map((it) => ({
+            key: `${m.id}:${it.dishId}`,
+            dish: getDish(it.dishId),
+            status: cookMarks[`${m.id}:${it.dishId}`]?.status ?? "todo",
+          }))
+          .filter((x): x is { key: string; dish: NonNullable<typeof x.dish>; status: "todo" | "cooking" | "served" } => !!x.dish),
+      ),
+    [upcoming, cookMarks],
   );
   const todo = items.filter((x) => x.status === "todo");
   const cooking = items.filter((x) => x.status === "cooking");
   const served = items.filter((x) => x.status === "served");
+
+  // 正在做菜（或刚出餐开饭）切到厨房做菜场景；没有做菜时切到客厅两人躺沙发看电视场景
+  const isCookingNow = cooking.length > 0;
+  const inKitchenScene = isCookingNow || served.length > 0;
 
   const pickJob = (job: "order" | "cook") => {
     haptic(10);
     setMyJob(job);
     toast(
       job === "cook"
-        ? `好，${me.name} 做饭，${partner.name} 点菜`
-        : `好，${me.name} 点菜，${partner.name} 做饭`,
+        ? `已切为你的做饭模式（不影响 ${partner.name}）`
+        : `已切为你的点菜模式（不影响 ${partner.name}）`,
     );
     // 留在拉下「咱们家」时所在的当前页，不强行跳回抽菜页
     onClose();
   };
 
+  const sceneLine = isCookingNow
+    ? `正在做 ${cooking[0].dish.name}${cooking.length > 1 ? ` 等 ${cooking.length} 道` : ""}`
+    : served.length > 0
+      ? `已出餐 ${served.length}/${items.length}`
+      : todo.length > 0
+        ? `客厅看电视中 · 有 ${todo.length} 道待做`
+        : "客厅看电视中 · 厨房空闲";
+
   return (
     <section aria-label="咱们家" className="border-b border-line/70 pb-3.5">
-      {/* 全覆盖贴边水彩小屋底图，无外框贴图卡片感，上下柔边融入纸底 */}
-      <div className="relative w-full overflow-hidden">
+      {/* 全覆盖贴边双场景水彩画：做菜时进厨房（锅勺翻炒+热气+动态菜名+油烟机便签），空闲时在客厅躺沙发看电视 */}
+      <div
+        data-home-scene={inKitchenScene ? "kitchen" : "living"}
+        className="relative aspect-[4/3] w-full overflow-hidden bg-paper"
+      >
+        {/* 厨房做菜场景底图 */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/home-scene.svg"
-          alt="咱们家厨房与餐厅"
-          className="block aspect-[4/3] w-full object-cover"
+          src="/home-cooking.webp"
+          alt="咱们家厨房做菜"
+          className={cn(
+            "absolute inset-0 block size-full object-cover transition-opacity duration-500",
+            inKitchenScene ? "opacity-100" : "pointer-events-none opacity-0",
+          )}
         />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-paper to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-paper to-transparent" />
+        {/* 客厅躺沙发看电视场景底图 */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/home-idle.webp"
+          alt="咱们家客厅一起躺沙发看电视"
+          className={cn(
+            "absolute inset-0 block size-full object-cover transition-opacity duration-500",
+            !inKitchenScene ? "opacity-100" : "pointer-events-none opacity-0",
+          )}
+        />
 
-        {/* 窗户柔光 + 吊灯呼吸光（对齐吊灯位置 63%, 34%） */}
-        <div className="duo-sun pointer-events-none absolute top-[14%] right-[8%] h-36 w-36 bg-[radial-gradient(circle_at_top_right,rgba(255,216,130,0.5),transparent_70%)]" />
-        <div className="duo-glow pointer-events-none absolute top-[34%] left-[63%] size-24 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(255,196,95,0.62),transparent_70%)]" />
+        {/* 上下柔边渐隐融入纸色底 */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-11 bg-gradient-to-b from-paper/90 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-paper/90 to-transparent" />
 
-        {/* 灶台炒锅蒸汽（对齐炒锅 33%, 35%：在做时强且快，空闲时弱且慢） */}
-        <div
-          className="pointer-events-none absolute top-[33%] left-[33%] flex -translate-x-1/2 gap-1.5"
-          aria-hidden
-        >
-          {[0, 1, 2].map((i) => (
-            <span
-              key={i}
-              className={cn(
-                "block rounded-full bg-white/95 blur-[2px]",
-                cooking.length > 0 ? "duo-steam h-9 w-2" : "duo-steam-idle h-6 w-1.5",
-              )}
-              style={{ animationDelay: `${i * 0.55}s` }}
-            />
-          ))}
-        </div>
+        {/* 右侧窗光微动（两场景窗户同在右侧） */}
+        <div className="duo-sun pointer-events-none absolute top-[12%] right-[3%] h-36 w-36 bg-[radial-gradient(circle_at_top_right,rgba(255,220,145,0.48),transparent_72%)]" />
 
-        {/* 橘猫的 zzz（对齐橘猫 39%, bottom 24%） */}
-        <span
-          className="duo-zzz pointer-events-none absolute bottom-[24%] left-[39%] text-[12px] font-medium text-ink-3"
-          aria-hidden
-        >
-          z
-        </span>
-        <span
-          className="duo-zzz pointer-events-none absolute bottom-[27%] left-[42%] text-[9.5px] font-medium text-ink-3"
-          style={{ animationDelay: "1.1s" }}
-          aria-hidden
-        >
-          z
-        </span>
-
-        {/* 出餐后食客头顶爱心（对齐食客头顶 70%, 39%） */}
-        {served.length > 0 && (
-          <span
-            className="duo-heart pointer-events-none absolute top-[39%] left-[70%] -translate-x-1/2 text-[17px] text-chili"
-            aria-hidden
-          >
-            ♥
-          </span>
-        )}
-
-        <h2 className="pointer-events-none absolute top-2.5 left-4 font-display text-[19px] tracking-wider text-ink drop-shadow-[0_1px_0_rgba(255,253,248,0.85)]">
+        <h2 className="pointer-events-none absolute top-2 left-3.5 font-display text-[18px] tracking-wider text-ink drop-shadow-[0_1px_0_rgba(255,253,248,0.9)]">
           咱们家
         </h2>
 
-        {/* 待做票据（贴在灶台左侧台面边） */}
-        {todo.length > 0 && (
-          <span className="absolute top-[50%] left-[10%] -rotate-3 rounded border border-dashed border-chili/55 bg-card/95 px-2 py-1 text-[11px] font-medium text-chili shadow-sm">
-            待做 {todo.length} 道
-          </span>
-        )}
+        {inKitchenScene ? (
+          <>
+            {/* ── 厨房做菜场景动态叠加层（精准对齐 home-cooking.webp） ── */}
 
-        {/* 在做菜名气泡（贴在厨师头顶 43%, 35%） */}
-        {cooking.length > 0 && (
-          <span className="absolute top-[35%] left-[43%] max-w-[44%] -translate-x-1/2 truncate rounded-full border border-line bg-card/95 px-2.5 py-1 text-[11px] font-medium text-ink shadow-sm">
-            在做 · {cooking[0].dish!.name}
-          </span>
-        )}
+            {/* 1. 左上油烟机便利贴：紧贴油烟机木面，动态显示当前待做菜品（最多 2 张） */}
+            {todo.length > 0 && (
+              <div className="pointer-events-none absolute top-[18%] left-[2%] flex flex-col gap-1">
+                {todo.slice(0, 2).map((item, idx) => (
+                  <div
+                    key={item.key}
+                    style={{ transform: `rotate(${idx === 0 ? -3 : 2}deg)` }}
+                    className="max-w-[64px] rounded-[3px] border border-[#c9b37e] bg-[#f4e4b5]/95 px-1.5 py-0.5 text-[8.5px] leading-tight text-[#4c3b22] shadow-sm"
+                  >
+                    <span className="block font-medium text-[#8a5d24]">待做:</span>
+                    <span className="block truncate font-medium">{item.dish.name}</span>
+                  </div>
+                ))}
+                {todo.length > 2 && (
+                  <span className="rounded bg-[#f4e4b5]/90 px-1 py-0.5 text-[8px] font-medium text-[#6e5025] shadow-xs">
+                    +{todo.length - 2} 道
+                  </span>
+                )}
+              </div>
+            )}
 
-        {/* 已出餐菜名标签（摆在餐桌下方 60%, bottom 8%） */}
-        {served.length > 0 && (
-          <span className="absolute bottom-[8%] left-[60%] flex max-w-[58%] -translate-x-1/2 flex-wrap justify-center gap-1">
-            {served.map((x) => (
+            {/* 2. 男生头顶动态对话气泡：手绘小炒锅图标 + 正在做什么菜 */}
+            {(isCookingNow || served.length > 0) && (
+              <div className="pointer-events-none absolute top-[15.5%] left-[30.5%] max-w-[44%]">
+                <div className="relative flex items-center gap-1.5 rounded-xl border border-[#d6c7ad] bg-card/95 px-2.5 py-1.5 shadow-sm">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#f5e7cf]">
+                    <svg viewBox="0 0 24 24" className="size-4.5" aria-hidden>
+                      <circle cx="10" cy="11" r="6.5" fill="#463b33" stroke="#2c241e" strokeWidth="1.4" />
+                      <circle cx="10" cy="11" r="4.5" fill={isCookingNow ? "#c4562c" : "#5f8c55"} />
+                      <circle cx="8.5" cy="9.8" r="1.1" fill="#f3c56d" />
+                      <circle cx="11.6" cy="11.8" r="1" fill="#e89a45" />
+                      <path d="M15 15.5 L20.5 20.5" stroke="#5c4028" strokeWidth="2.4" strokeLinecap="round" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0 leading-tight">
+                    <span className="block text-[9.5px] text-ink-3">
+                      {isCookingNow ? "正在做：" : "开饭啦："}
+                    </span>
+                    <span className="block truncate font-display text-[12px] font-medium text-ink">
+                      {isCookingNow ? cooking[0].dish.name : served[0].dish.name}
+                    </span>
+                  </div>
+                  <span
+                    aria-hidden
+                    className="absolute -bottom-1.5 left-3.5 size-2.5 rotate-45 border-r border-b border-[#d6c7ad] bg-card"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* 3. 锅铲动态翻炒 + 蓝火脉动 + 锅内热气（对齐男生右手 20.4%/47% 与炒锅 17.6%/56%） */}
+            {isCookingNow && (
+              <>
+                {/* 锅底燃气蓝火脉动 */}
+                <div
+                  aria-hidden
+                  className="duo-flame pointer-events-none absolute top-[58.8%] left-[15.2%] h-[3.2%] w-[6.2%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(82,175,255,0.95),rgba(46,120,245,0.55)_55%,transparent_80%)] blur-[1px]"
+                />
+                {/* 动态翻炒锅铲：锚定在男生右手位置，绕手腕往复翻炒 */}
+                <svg
+                  viewBox="0 0 44 48"
+                  aria-hidden
+                  className="duo-spatula pointer-events-none absolute top-[45.2%] left-[15.4%] h-[13.5%] w-[10.5%] drop-shadow-[0_1px_1px_rgba(0,0,0,0.22)]"
+                >
+                  {/* 木柄 */}
+                  <path
+                    d="M36 5 L27 16"
+                    stroke="#6f4b2b"
+                    strokeWidth="4.2"
+                    strokeLinecap="round"
+                  />
+                  {/* 金属连杆 */}
+                  <path
+                    d="M27 16 L17 29"
+                    stroke="#7f8891"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  {/* 镂空锅铲头 */}
+                  <path
+                    d="M17 28 L8 36 C6.5 37.5 7.5 40.5 10.5 41.5 L15.5 43 C17.8 43.7 20 42.5 21 40.5 L24 32 Z"
+                    fill="#cfd6dc"
+                    stroke="#4b535a"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                  <line x1="12" y1="36.5" x2="17" y2="33" stroke="#5d666e" strokeWidth="1.1" strokeLinecap="round" />
+                  <line x1="14.5" y1="39" x2="19.5" y2="35.5" stroke="#5d666e" strokeWidth="1.1" strokeLinecap="round" />
+                </svg>
+                {/* 锅面翻炒小热气星点 */}
+                <span
+                  aria-hidden
+                  className="duo-sizzle pointer-events-none absolute top-[51%] left-[16.5%] size-1.5 rounded-full bg-[#ffe4a0]/90"
+                />
+                <span
+                  aria-hidden
+                  className="duo-sizzle pointer-events-none absolute top-[50%] left-[20%] size-1 rounded-full bg-white/85"
+                  style={{ animationDelay: "0.55s" }}
+                />
+              </>
+            )}
+
+            {/* 4. 炒锅飘动热气（做菜时浓郁快速升腾，刚出餐时留一丝余温轻烟） */}
+            <div
+              className="pointer-events-none absolute top-[39%] left-[18%] flex -translate-x-1/2 items-end gap-1"
+              aria-hidden
+            >
+              {[0, 1, 2].map((i) => (
+                <svg
+                  key={i}
+                  viewBox="0 0 14 38"
+                  className={cn(
+                    isCookingNow ? "duo-steam h-11 w-3.5" : "duo-steam-idle h-7 w-2.5",
+                  )}
+                  style={{ animationDelay: `${i * 0.55}s` }}
+                >
+                  <path
+                    d="M7 36 C2 28, 12 20, 6 12 C3 7, 8 3, 7 1"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.88)"
+                    strokeWidth={isCookingNow ? "3.2" : "2.2"}
+                    strokeLinecap="round"
+                  />
+                </svg>
+              ))}
+            </div>
+
+            {/* 5. 餐桌旁女生头顶粉色飘动爱心 */}
+            <div
+              className="pointer-events-none absolute top-[36%] left-[69%] flex gap-1"
+              aria-hidden
+            >
+              <span className="duo-heart text-[15px] text-[#e87993]">♥</span>
               <span
-                key={x.dish!.id}
-                className="rounded-full bg-accent px-2 py-0.5 text-[10.5px] text-white shadow-sm"
+                className="duo-heart text-[11px] text-[#f29bb0]"
+                style={{ animationDelay: "0.8s" }}
               >
-                {x.dish!.name}
+                ♥
               </span>
-            ))}
-          </span>
+            </div>
+
+            {/* 6. 右下角橘猫打盹 Zzz */}
+            <span
+              className="duo-zzz pointer-events-none absolute top-[60%] left-[90%] text-[12px] font-semibold text-ink-3"
+              aria-hidden
+            >
+              Z
+            </span>
+            <span
+              className="duo-zzz pointer-events-none absolute top-[57%] left-[93%] text-[9.5px] font-medium text-ink-3"
+              style={{ animationDelay: "1.05s" }}
+              aria-hidden
+            >
+              z
+            </span>
+
+            {/* 7. 已出餐菜名标签（摆在圆桌下方） */}
+            {served.length > 0 && (
+              <span className="pointer-events-none absolute bottom-[6%] left-[64%] flex max-w-[56%] -translate-x-1/2 flex-wrap justify-center gap-1">
+                {served.slice(0, 4).map((x) => (
+                  <span
+                    key={x.key}
+                    className="rounded-full bg-accent/95 px-2 py-0.5 text-[10px] text-white shadow-sm"
+                  >
+                    {x.dish.name}
+                  </span>
+                ))}
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            {/* ── 空闲场景动态叠加层：客厅两人躺沙发看电视（精准对齐 home-idle.webp） ── */}
+
+            {/* 1. 左侧电视屏幕柔和播放光晕 */}
+            <div
+              aria-hidden
+              className="duo-tv-glow pointer-events-none absolute top-[34%] left-[4%] h-[36%] w-[20%] bg-[radial-gradient(ellipse_at_left_center,rgba(255,244,210,0.75),rgba(255,232,175,0.28)_50%,transparent_78%)] blur-[4px]"
+            />
+
+            {/* 2. 沙发后落地灯温暖呼吸光 */}
+            <div
+              aria-hidden
+              className="duo-glow pointer-events-none absolute top-[28%] left-[60.5%] size-20 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(255,210,120,0.55),transparent_72%)]"
+            />
+
+            {/* 3. 茶几热茶杯上方极淡轻烟 */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute top-[53%] left-[49.5%] flex gap-1.5"
+            >
+              <span className="duo-steam-idle block h-4 w-1 rounded-full bg-white/80 blur-[1px]" />
+              <span
+                className="duo-steam-idle block h-3.5 w-1 rounded-full bg-white/75 blur-[1px]"
+                style={{ animationDelay: "1.3s" }}
+              />
+            </div>
+
+            {/* 4. 右下角橘猫打盹 Zzz */}
+            <span
+              className="duo-zzz pointer-events-none absolute top-[73%] left-[84%] text-[12px] font-semibold text-ink-3"
+              aria-hidden
+            >
+              Z
+            </span>
+            <span
+              className="duo-zzz pointer-events-none absolute top-[70%] left-[87.5%] text-[9.5px] font-medium text-ink-3"
+              style={{ animationDelay: "1.1s" }}
+              aria-hidden
+            >
+              z
+            </span>
+
+            {/* 5. 如果已下单但还没开火，贴一张小便签提醒待做 */}
+            {todo.length > 0 && (
+              <div className="pointer-events-none absolute top-[18%] left-[36%] -translate-x-1/2 rounded-full border border-[#d6c7ad] bg-card/92 px-3 py-1 text-[11px] font-medium text-chili shadow-sm">
+                待做 {todo.length} 道 · {todo[0].dish.name}
+              </div>
+            )}
+          </>
         )}
       </div>
 
-      <p className="px-4 pt-1 text-center text-[12px] text-ink-3">
-        {items.length
-          ? `${eater.name} 点菜 · ${cook.name} 做饭 · 已出餐 ${served.length}/${items.length}`
-          : `${eater.name} 点菜 · ${cook.name} 做饭 · 厨房空闲中`}
+      <p className="px-4 pt-1.5 text-center text-[12px] text-ink-3">
+        {statusSummary} · {sceneLine}
       </p>
 
       {renaming && (
@@ -480,36 +667,36 @@ function HomePanel({
         </div>
       )}
 
-      {/* 面板底部：「我来点菜 / 我来做饭」两个大按钮 */}
-      <div className="grid grid-cols-2 gap-2.5 px-4 pt-3">
+      {/* 面板底部：「我来点菜 / 我来做饭」自由切换自己身份，不强制改变对方 */}
+      <div className="grid grid-cols-2 gap-2.5 px-4 pt-2.5">
         <button
           type="button"
           onClick={() => pickJob("order")}
           className={cn(
-            "relative rounded-2xl border p-3.5 text-left transition active:scale-[0.98]",
+            "relative rounded-2xl border p-3 text-left transition active:scale-[0.98]",
             !iAmCook ? "border-accent bg-accent-soft/60" : "border-line bg-card",
           )}
         >
           {!iAmCook && <Check size={16} weight="bold" className="absolute top-2.5 right-2.5 text-accent" />}
-          <ForkKnife size={20} className="text-ink-2" />
-          <span className="mt-1.5 block font-display text-[16px] tracking-wide text-ink">我来点菜</span>
+          <ForkKnife size={19} className="text-ink-2" />
+          <span className="mt-1 block font-display text-[15.5px] tracking-wide text-ink">我来点菜</span>
           <span className="mt-0.5 block text-[11px] text-ink-3">
-            {!iAmCook ? `${me.name} 点菜 · ${partner.name} 做饭` : `点一下改由 ${me.name} 点菜`}
+            {!iAmCook ? "当前已选 · 下单自动通知对方" : "只切换你自己，不影响对方"}
           </span>
         </button>
         <button
           type="button"
           onClick={() => pickJob("cook")}
           className={cn(
-            "relative rounded-2xl border p-3.5 text-left transition active:scale-[0.98]",
+            "relative rounded-2xl border p-3 text-left transition active:scale-[0.98]",
             iAmCook ? "border-accent bg-accent-soft/60" : "border-line bg-card",
           )}
         >
           {iAmCook && <Check size={16} weight="bold" className="absolute top-2.5 right-2.5 text-accent" />}
-          <ChefHat size={20} className="text-ink-2" />
-          <span className="mt-1.5 block font-display text-[16px] tracking-wide text-ink">我来做饭</span>
+          <ChefHat size={19} className="text-ink-2" />
+          <span className="mt-1 block font-display text-[15.5px] tracking-wide text-ink">我来做饭</span>
           <span className="mt-0.5 block text-[11px] text-ink-3">
-            {iAmCook ? `${me.name} 做饭 · ${partner.name} 点菜` : `点一下改由 ${me.name} 做饭`}
+            {iAmCook ? "当前已选 · 做菜进度通知对方" : "只切换你自己，不影响对方"}
           </span>
         </button>
       </div>

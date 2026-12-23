@@ -74,7 +74,7 @@ export function OrderConfirmSheet({
   const setMealNote = useDuo((s) => s.setMealNote);
   const saveOrderNotes = useDuo((s) => s.saveOrderNotes);
   const notify = useDuo((s) => s.notify);
-  const { me: duoMe, partner, cook } = useDuoPeople();
+  const { me: duoMe, partner } = useDuoPeople();
 
   const totalLines = snapshot.length;
 
@@ -109,8 +109,8 @@ export function OrderConfirmSheet({
 
       if (ack.ok) {
         haptic(25);
-        // 双人版：备注随订单保存，下单自动通知做饭的人（如果是厨师自己下单则通知对方）
-        const notifyTarget = cook.id !== duoMe.id ? cook.id : partner.id;
+        // 双人版：备注随订单保存，下单始终实时通知另一位成员（无论对方当前在点菜还是做饭模式）
+        const notifyTarget = partner.id;
         const dishSummaries = snapshot.map(
           (i) => i.name + (dishNotes[i.dishId] ? `（${dishNotes[i.dishId]}）` : ""),
         );
@@ -188,7 +188,7 @@ export function OrderConfirmSheet({
 
             {(snapshot.some((i) => dishNotes[i.dishId]) || true) && (
               <div className="mt-3 rounded-card border border-line bg-card px-3.5 py-3">
-                <p className="text-[11px] tracking-[0.15em] text-ink-3">备注 · {cook.name} 做饭时能看到</p>
+                <p className="text-[11px] tracking-[0.15em] text-ink-3">备注 · 下单后会通知 {partner.name} 并显示在待做里</p>
                 {snapshot.filter((i) => dishNotes[i.dishId]).map((i) => (
                   <p key={i.dishId} className="mt-1.5 text-[12.5px] text-ink-2">
                     {i.name}：<span className="text-chili">{dishNotes[i.dishId]}</span>

@@ -43,7 +43,7 @@ export function DishSheet() {
 
   useDuo((s) => s.customDishes);
   useDuo((s) => s.deletedDishIds);
-  const { iAmCook, eater } = useDuoPeople();
+  const { iAmCook } = useDuoPeople();
   const dish = dishId ? getDish(dishId) : undefined;
   const isCustomizable = dishId ? !!CUSTOM_CONFIGS[dishId] : false;
   const orderCount = useCart((s) => (dish ? s.stats[dish.id] || 0 : 0));
@@ -54,7 +54,7 @@ export function DishSheet() {
     if (!dish) return;
     if (iAmCook) {
       haptic(6);
-      toast(`当前你是做饭身份，由 ${eater.name} 点菜；下拉「咱们家」可切换「我来点菜」`);
+      toast("当前你是做饭模式，下拉「咱们家」切回「我来点菜」即可加菜");
       return;
     }
     haptic();
@@ -266,7 +266,7 @@ export function DishSheet() {
                           : "flex-1 rounded-full bg-accent py-3 text-[14px] tracking-wide text-white transition active:scale-[0.98]"
                       }
                     >
-                      {iAmCook ? `由 ${eater.name} 点菜` : "加入点菜单"}
+                      {iAmCook ? "切回点菜可加入" : "加入点菜单"}
                     </button>
                   )}
                 </div>

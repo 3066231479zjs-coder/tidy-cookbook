@@ -296,7 +296,7 @@ export function DrawView() {
   const customDishes = useDuo((s) => s.customDishes);
   const hiddenDishIds = useDuo((s) => s.hiddenDishIds);
   const deletedDishIds = useDuo((s) => s.deletedDishIds);
-  const { iAmCook, eater } = useDuoPeople();
+  const { iAmCook } = useDuoPeople();
 
   const add = useCart((s) => s.add);
   const openSheet = useDishSheet((s) => s.open);
@@ -471,7 +471,7 @@ export function DrawView() {
     if (!topCard) return;
     if (iAmCook) {
       haptic(6);
-      toast(`当前你是做饭身份，由 ${eater.name} 点菜；下拉「咱们家」可切换「我来点菜」`);
+      toast("当前你是做饭模式，下拉「咱们家」切回「我来点菜」即可加菜");
       return;
     }
     haptic(25);
@@ -567,7 +567,7 @@ export function DrawView() {
           )}
         >
           <Plus size={16} weight="bold" />
-          {iAmCook ? `由 ${eater.name} 点菜` : "加入点菜单"}
+          {iAmCook ? "切回点菜可加入" : "加入点菜单"}
         </button>
       </div>
     </div>

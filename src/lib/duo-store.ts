@@ -13,6 +13,7 @@ import { registerCustomDishes } from "@/data/dishes";
 import { authHeaders } from "./auth-store";
 
 export type MemberId = "a" | "b";
+export type MemberMode = "order" | "cook";
 export type Member = { id: MemberId; name: string; color: string };
 export type CookStatus = "todo" | "cooking" | "served";
 export type CookMark = { status: CookStatus; by: string; at: number };
@@ -50,8 +51,10 @@ type DuoState = {
   members: Member[];
   /** 这台设备是谁；null = 还没选过，首次打开要选 */
   myId: MemberId | null;
-  /** 谁做饭；另一个自动点菜。名字绑在人身上，只换分工 */
+  /** 兼容旧版字段（保留防旧数据解析失败） */
   cookId: MemberId;
+  /** 每位成员各自当前的身份模式（互不强制覆盖，两人可同时点菜、同时做饭或各司其职） */
+  memberModes: Record<MemberId, MemberMode>;
   inventoryCategories: InventoryCategory[];
   inventory: InventoryItem[];
   /** 自定义菜 + 对内置菜的编辑覆盖（同 id 覆盖） */
@@ -72,8 +75,8 @@ type DuoState = {
 
   chooseMe: (id: MemberId) => void;
   renameMember: (id: MemberId, name: string) => void;
-  /** 我来点菜 / 我来做饭：只改分工 */
-  setMyJob: (job: "order" | "cook") => void;
+  /** 我来点菜 / 我来做饭：仅切换当前设备自己的身份模式，不强制修改对方 */
+  setMyJob: (job: MemberMode) => void;
   addInventoryCategory: (name: string) => void;
   renameInventoryCategory: (id: string, name: string) => void;
   deleteInventoryCategory: (id: string) => void;
@@ -133,6 +136,7 @@ export const useDuo = create<DuoState>()(
       ],
       myId: null,
       cookId: "b",
+      memberModes: { a: "order", b: "cook" },
       inventoryCategories: DEFAULT_CATEGORIES,
       inventory: [],
       customDishes: [],
@@ -153,7 +157,10 @@ export const useDuo = create<DuoState>()(
       setMyJob: (job) => {
         const s = get();
         const me = s.myId ?? "a";
-        set({ cookId: job === "cook" ? me : otherId(me) });
+        set({
+          memberModes: { ...(s.memberModes ?? { a: "order", b: "cook" }), [me]: job },
+          ...(job === "cook" ? { cookId: me } : {}),
+        });
       },
       addInventoryCategory: (name) =>
         set((s) => ({ inventoryCategories: [...s.inventoryCategories, { id: uid(), name }] })),
@@ -307,11 +314,16 @@ export const useDuo = create<DuoState>()(
     }),
     {
       name: "hui-chu-duo",
-      version: 2,
+      version: 3,
       migrate: (old) => {
         const o = (old ?? {}) as Partial<DuoState>;
+        const legacyCook: MemberId = o.cookId === "a" ? "a" : "b";
         return {
           ...o,
+          memberModes: o.memberModes ?? {
+            a: legacyCook === "a" ? "cook" : "order",
+            b: legacyCook === "b" ? "cook" : "order",
+          },
           deductedMealIds: Array.isArray(o.deductedMealIds) ? o.deductedMealIds : [],
         } as DuoState;
       },
@@ -322,21 +334,35 @@ export const useDuo = create<DuoState>()(
   ),
 );
 
-/** 当前设备的人 / 对方 / 做饭的人 / 点菜的人 */
+/** 当前设备的人 / 对方 / 双方各自独立的点菜或做饭模式 */
 export function useDuoPeople() {
   const members = useDuo((s) => s.members);
   const myId = useDuo((s) => s.myId);
-  const cookId = useDuo((s) => s.cookId);
+  const memberModes = useDuo((s) => s.memberModes);
   const me = members.find((m) => m.id === (myId ?? "a"))!;
   const partner = members.find((m) => m.id !== me.id)!;
-  const cook = members.find((m) => m.id === cookId)!;
-  const eater = members.find((m) => m.id !== cookId)!;
-  return { members, myId, me, partner, cook, eater, iAmCook: cook.id === me.id };
+  const myMode: MemberMode = memberModes?.[me.id] ?? "order";
+  const partnerMode: MemberMode = memberModes?.[partner.id] ?? "cook";
+  const iAmCook = myMode === "cook";
+  const label = (m: MemberMode) => (m === "cook" ? "做饭" : "点菜");
+  const statusSummary = `${me.name}${label(myMode)} · ${partner.name}${label(partnerMode)}`;
+  return {
+    members,
+    myId,
+    me,
+    partner,
+    myMode,
+    partnerMode,
+    iAmCook,
+    statusSummary,
+    cook: iAmCook ? me : partner,
+    eater: iAmCook ? partner : me,
+  };
 }
 
 // ── 服务端同步（自托管后端 /api/duo）──
 const SYNC_FIELDS = [
-  "members", "cookId", "inventoryCategories", "inventory", "customDishes",
+  "members", "cookId", "memberModes", "inventoryCategories", "inventory", "customDishes",
   "hiddenDishIds", "deletedDishIds", "dishNotes", "mealNote", "orderNotes",
   "cookMarks", "deductedMealIds", "notifications",
 ] as const;
@@ -390,9 +416,18 @@ export function handleDuoRemote(state: unknown, from: string) {
   if (from === clientId || !state || typeof state !== "object") return;
   applyingRemote = true;
   try {
+    const raw = state as Record<string, unknown>;
     const patch = {} as Record<string, unknown>;
     for (const k of SYNC_FIELDS) {
-      if (k in (state as Record<string, unknown>)) patch[k] = (state as Record<string, unknown>)[k];
+      if (k in raw) patch[k] = raw[k];
+    }
+    // 兼容远端尚未存过 memberModes 的旧快照：按 cookId 推一次初始值
+    if (!("memberModes" in raw) && "cookId" in raw) {
+      const legacyCook = raw.cookId === "a" ? "a" : "b";
+      patch.memberModes = {
+        a: legacyCook === "a" ? "cook" : "order",
+        b: legacyCook === "b" ? "cook" : "order",
+      };
     }
     useDuo.setState(patch as Partial<DuoState>);
     registerCustomDishes(useDuo.getState().customDishes);
