@@ -151,7 +151,7 @@ function HomePanel({ onClose, onOpenCenter }: { onClose: () => void; onOpenCente
       {/* 全覆盖底图：贴边铺满，上下渐变融入背景 */}
       <div className="relative -mx-0 overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/home-scene.jpg" alt="咱们家厨房餐厅" className="block aspect-[4/3] w-full object-cover" />
+        <img src="/home-scene.svg" alt="咱们家厨房餐厅" className="block aspect-[4/3] w-full object-cover" />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-paper to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-paper to-transparent" />
         {/* 阳光 / 吊灯光晕 */}
