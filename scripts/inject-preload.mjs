@@ -1,11 +1,9 @@
 /**
  * 构建后处理 out/ 下的 HTML：在 <head> 里为首屏 JS 加 <link rel="preload">。
  *
- * Next 静态导出把 <script> 放在 body 尾部，浏览器要解析到那里才开始下载。
- * 移动网络往返慢（国内到 Cloudflare 一次往返 0.3s 起），提前声明能让 JS 和 HTML 解析并行，
- * 省掉一到两次往返。带 noModule 的旧浏览器 polyfill 不预加载。
- *
- * 同时注入一段内联脚本提前请求 /api/me（见 EARLY_ME）。
+ * 同时注入：
+ * 1. EARLY_ME：提前发出 /api/me，与首屏 JS 下载并行；
+ * 2. CSS_RECOVER：若手机浏览器因缓存旧 HTML 导致旧哈希样式表 404，自动带防循环标记强制刷新一次，避免整页退化成无样式 HTML。
  *
  * 用法: node scripts/inject-preload.mjs（已挂在 pnpm build 末尾）
  */
@@ -24,12 +22,9 @@ function* htmlFiles(dir) {
   }
 }
 
-/**
- * 在 <head> 最前面提前发出 /api/me：不等 React 启动（首屏 JS 下载 + 执行要几百毫秒），
- * 和 JS 下载并行。auth-store 的 fetchMe 会优先复用这个 Promise。
- * 令牌从 localStorage 取，与 auth-store 的 TOKEN_KEY 保持一致。
- */
 const EARLY_ME = `<script data-tc-early="">(function(){try{var t=null;try{t=localStorage.getItem("tc-token")}catch(e){}var h={};if(t)h.Authorization="Bearer "+t;window.__tcMe=fetch("/api/me",{credentials:"same-origin",headers:h})}catch(e){}})()</script>`;
+
+const CSS_RECOVER = `<script data-tc-css-guard="">(function(){try{var K="tc-css-reload";window.addEventListener("error",function(e){var el=e&&e.target;if(el&&el.tagName==="LINK"&&el.rel==="stylesheet"){try{if(sessionStorage.getItem(K)==="1")return;sessionStorage.setItem(K,"1")}catch(x){}var u=new URL(location.href);u.searchParams.set("_v",String(Date.now()));location.replace(u.toString())}},true);window.addEventListener("load",function(){try{sessionStorage.removeItem(K)}catch(x){}})}catch(e){}})()</script>`;
 
 let pages = 0;
 for (const file of htmlFiles(OUT)) {
@@ -45,8 +40,8 @@ for (const file of htmlFiles(OUT)) {
     .filter((s) => !already.has(s))
     .map((s) => `<link rel="preload" as="script" href="${s}" data-tc-preload=""/>`)
     .join("");
-  html = html.replace(/<head>/, `<head>${EARLY_ME}${links}`);
+  html = html.replace(/<head>/, `<head>${CSS_RECOVER}${EARLY_ME}${links}`);
   writeFileSync(file, html);
   pages++;
 }
-console.log(`✓ 首屏 JS 预加载已注入 ${pages} 个页面`);
+console.log(`✓ 首屏 JS 预加载与样式自愈已注入 ${pages} 个页面`);
