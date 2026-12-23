@@ -63,9 +63,9 @@ export function TabsHost() {
 
   return (
     <>
-      {/* 抽菜 (draw) */}
+      {/* 抽菜 (draw)：flex-1 撑满顶部手柄与底部导航之间的全部剩余视口高度，杜绝底部留白 */}
       {(mountedTabs.draw || activeTab === "draw" || initialTab === "draw") && (
-        <div className={activeTab === "draw" ? "block" : "hidden"}>
+        <div className={activeTab === "draw" ? "flex flex-1 flex-col" : "hidden"}>
           <DrawView />
         </div>
       )}
@@ -79,21 +79,21 @@ export function TabsHost() {
 
       {/* 点菜单 (cart) */}
       {(mountedTabs.cart || activeTab === "cart" || initialTab === "cart") && (
-        <div className={activeTab === "cart" ? "block" : "hidden"}>
+        <div className={activeTab === "cart" ? "flex flex-1 flex-col" : "hidden"}>
           <CartView />
         </div>
       )}
 
       {/* 备菜 (prep) */}
       {(mountedTabs.prep || activeTab === "prep" || initialTab === "prep") && (
-        <div className={activeTab === "prep" ? "block" : "hidden"}>
+        <div className={activeTab === "prep" ? "flex flex-1 flex-col" : "hidden"}>
           <PrepView />
         </div>
       )}
 
       {/* 订单 (history) */}
       {(mountedTabs.history || activeTab === "history" || initialTab === "history") && (
-        <div className={activeTab === "history" ? "block" : "hidden"}>
+        <div className={activeTab === "history" ? "flex flex-1 flex-col" : "hidden"}>
           <HistoryView />
         </div>
       )}

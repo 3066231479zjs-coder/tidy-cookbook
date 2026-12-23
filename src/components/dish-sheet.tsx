@@ -9,7 +9,7 @@ import { CUSTOM_CONFIGS } from "@/data/custom-options";
 import { getDish } from "@/data/dishes";
 import { catTheme, NON_MEAL, spicyLabel } from "@/lib/theme";
 import { useCustomModal } from "@/lib/custom-modal-store";
-import { useDuo } from "@/lib/duo-store";
+import { useDuo, useDuoPeople } from "@/lib/duo-store";
 import { useCart } from "@/lib/store";
 import { useDishRatings } from "@/lib/dish-rating-store";
 import { useDishSheet } from "@/lib/ui-store";
@@ -43,6 +43,7 @@ export function DishSheet() {
 
   useDuo((s) => s.customDishes);
   useDuo((s) => s.deletedDishIds);
+  const { iAmCook, eater } = useDuoPeople();
   const dish = dishId ? getDish(dishId) : undefined;
   const isCustomizable = dishId ? !!CUSTOM_CONFIGS[dishId] : false;
   const orderCount = useCart((s) => (dish ? s.stats[dish.id] || 0 : 0));
@@ -51,6 +52,11 @@ export function DishSheet() {
   // 抽屉收起动画期间按钮仍可点，挡住二次加入
   const addToCart = useGuard(() => {
     if (!dish) return;
+    if (iAmCook) {
+      haptic(6);
+      toast(`当前你是做饭身份，由 ${eater.name} 点菜；下拉「咱们家」可切换「我来点菜」`);
+      return;
+    }
     haptic();
     add(dish.id, n);
     toast(n > 1 ? `已加入 ${n} 份 · ${dish.name}` : `已加入 · ${dish.name}`);
@@ -254,9 +260,13 @@ export function DishSheet() {
                     <button
                       type="button"
                       onClick={addToCart}
-                      className="flex-1 rounded-full bg-accent py-3 text-[14px] tracking-wide text-white transition active:scale-[0.98]"
+                      className={
+                        iAmCook
+                          ? "flex-1 rounded-full border border-line bg-paper-2 py-3 text-[14px] tracking-wide text-ink-3 transition active:scale-[0.98]"
+                          : "flex-1 rounded-full bg-accent py-3 text-[14px] tracking-wide text-white transition active:scale-[0.98]"
+                      }
                     >
-                      加入点菜单
+                      {iAmCook ? `由 ${eater.name} 点菜` : "加入点菜单"}
                     </button>
                   )}
                 </div>

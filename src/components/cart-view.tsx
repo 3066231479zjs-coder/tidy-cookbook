@@ -85,7 +85,7 @@ export function CartView() {
   const setMealNote = useDuo((s) => s.setMealNote);
   const notify = useDuo((s) => s.notify);
   const cookMarks = useDuo((s) => s.cookMarks);
-  const { me: duoMe, partner, cook, eater } = useDuoPeople();
+  const { me: duoMe, partner, cook, eater, iAmCook } = useDuoPeople();
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const setActiveTab = useTabs((s) => s.setActiveTab);
 
@@ -112,6 +112,11 @@ export function CartView() {
   const staleDateText = earliestDay ? earliestDay.slice(5).replace("-", "/") : "";
 
   const openOrderConfirm = useGuard(() => {
+    if (iAmCook) {
+      haptic(6);
+      toast(`当前你是做饭身份，由 ${eater.name} 下单；下拉「咱们家」可切换「我来点菜」`);
+      return;
+    }
     const dishIds = selecting ? picked : rows.map((r) => r.dish.id);
     if (dishIds.length === 0) return;
     haptic(10);
@@ -336,9 +341,19 @@ export function CartView() {
       {/* 双人分工 + 唯一一个「提醒 TA」按钮 */}
       <div className="mt-3.5 flex items-center gap-3 rounded-card border border-line bg-card px-3.5 py-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] text-ink">
-            {eater.name} 点菜 · {cook.name} 做饭
-          </p>
+          <div className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                iAmCook ? "bg-caramel-soft text-caramel" : "bg-accent-soft text-accent",
+              )}
+            >
+              {iAmCook ? "你是做饭人" : "你是点菜人"}
+            </span>
+            <p className="truncate text-[13px] text-ink">
+              {eater.name} 点菜 · {cook.name} 做饭
+            </p>
+          </div>
         </div>
         <button
           type="button"
@@ -531,8 +546,8 @@ export function CartView() {
 
       {/* 底部操作条：仅「继续点菜 / 确认下单」两个按钮，不放提醒按钮和解释文字 */}
       <div
-        className="fixed inset-x-0 bottom-14 z-30 mx-auto max-w-[520px] border-t border-line bg-paper/92 px-4 py-3 backdrop-blur-lg"
-        style={{ marginBottom: "env(safe-area-inset-bottom)" }}
+        className="fixed inset-x-0 bottom-[58px] z-30 mx-auto max-w-[520px] border-t border-line bg-paper/92 px-4 py-3 backdrop-blur-lg"
+        style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
         {selecting ? (
           <div className="flex items-center gap-2.5">
@@ -596,10 +611,15 @@ export function CartView() {
             <button
               type="button"
               onClick={openOrderConfirm}
-              className="flex h-12 flex-[1.4] items-center justify-center gap-1.5 rounded-full bg-accent text-[14px] font-medium text-white transition active:scale-[0.97]"
+              className={cn(
+                "flex h-12 flex-[1.4] items-center justify-center gap-1.5 rounded-full text-[14px] font-medium transition active:scale-[0.97]",
+                iAmCook
+                  ? "border border-line bg-paper-2 text-ink-3"
+                  : "bg-accent text-white",
+              )}
             >
               <CookingPot size={17} weight="regular" />
-              确认下单
+              {iAmCook ? `等 ${eater.name} 下单` : "确认下单"}
             </button>
           </div>
         )}

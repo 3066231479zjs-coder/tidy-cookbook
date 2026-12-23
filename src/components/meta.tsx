@@ -9,16 +9,16 @@ export function Meta({ dish }: { dish: Dish }) {
   const tags = dish.tags.slice(0, count > 0 ? 1 : 2);
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
       {count > 0 && (
-        <span className="rounded-full bg-caramel-soft px-2 py-0.5 text-[10px] font-medium text-caramel tabular-nums">
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-caramel-soft px-1.5 py-0.5 text-[10px] font-medium text-caramel tabular-nums">
           已售 {count}
         </span>
       )}
       {tags.map((t) => (
         <span
           key={t}
-          className="rounded-full bg-paper-2 px-2 py-0.5 text-[10.5px] text-ink-3"
+          className="shrink-0 whitespace-nowrap rounded-full bg-paper-2 px-1.5 py-0.5 text-[10.5px] text-ink-3"
         >
           {t}
         </span>

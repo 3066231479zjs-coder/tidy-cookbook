@@ -168,8 +168,18 @@ function unwrapResolvedColorMixSupports(css) {
   return out;
 }
 
-/** 为声明块中的 dvh 和逻辑属性插入兼容兜底 */
+/** 为声明块中的 env()、dvh 和逻辑属性插入兼容兜底 */
 function addDeclarationFallbacks(css) {
+  // 0. 统一给 env(safe-area-inset-*) 补 0px 兜底，并为含 env() 的 calc() 补前置纯无 env() 声明
+  css = css.replace(/env\((safe-area-inset-[a-z]+)\)/g, "env($1,0px)");
+  css = css.replace(
+    /([;{])([a-z-]+):([^;{}]*?calc\([^;{}]*env\([^;{}]*\)[^;{}]*)/g,
+    (full, sep, prop, val) => {
+      const noEnv = val.replace(/env\([^)]+\)/g, "0px").replace(/(\d)dvh\b/g, "$1vh");
+      return `${sep}${prop}:${noEnv};${prop}:${val}`;
+    },
+  );
+
   // 1. dvh → 前置一份 vh 声明（如 100dvh → 100vh, 88dvh → 88vh）
   css = css.replace(
     /([;{])([a-z-]+):([^;{}]*?\ddvh\b[^;{}]*)/g,

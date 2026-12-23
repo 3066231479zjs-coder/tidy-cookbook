@@ -26,8 +26,8 @@ export function TabBar() {
 
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[520px] border-t border-line bg-paper/85 backdrop-blur-xl"
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[520px] border-t border-line bg-paper/90 backdrop-blur-xl"
+      style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
     >
       <div className="relative">
         {/* 纯水平受控滑动胶囊：脱离 layoutId 全局几何测量，永远只沿 X 轴平滑平移，杜绝一切受滚动条影响的纵向掉落 */}
@@ -52,7 +52,7 @@ export function TabBar() {
                     haptic(6);
                     setActiveTab(key);
                   }}
-                  className="relative flex h-14 flex-col items-center justify-center gap-[3px]"
+                  className="relative flex h-[58px] flex-col items-center justify-center gap-[3px] pb-1 pt-0.5"
                 >
                   <span className="relative">
                     <Icon
@@ -76,7 +76,7 @@ export function TabBar() {
                   </span>
                   <span
                     className={cn(
-                      "text-[10px] tracking-wide transition-colors duration-150",
+                      "text-[10px] leading-tight tracking-wide transition-colors duration-150",
                       active ? "text-accent" : "text-ink-3",
                     )}
                   >

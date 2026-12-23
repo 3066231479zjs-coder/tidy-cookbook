@@ -14,7 +14,7 @@ import { ArrowsClockwise, Check, Plus } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { categories, dishes } from "@/data/dishes";
 import type { CategoryId, Dish } from "@/data/types";
-import { useDuo } from "@/lib/duo-store";
+import { useDuo, useDuoPeople } from "@/lib/duo-store";
 import { hasImage, preloadImage } from "@/lib/images";
 import { useCart } from "@/lib/store";
 import { useDishRatings } from "@/lib/dish-rating-store";
@@ -296,6 +296,7 @@ export function DrawView() {
   const customDishes = useDuo((s) => s.customDishes);
   const hiddenDishIds = useDuo((s) => s.hiddenDishIds);
   const deletedDishIds = useDuo((s) => s.deletedDishIds);
+  const { iAmCook, eater } = useDuoPeople();
 
   const add = useCart((s) => s.add);
   const openSheet = useDishSheet((s) => s.open);
@@ -468,6 +469,11 @@ export function DrawView() {
 
   const onAdd = useGuard(() => {
     if (!topCard) return;
+    if (iAmCook) {
+      haptic(6);
+      toast(`当前你是做饭身份，由 ${eater.name} 点菜；下拉「咱们家」可切换「我来点菜」`);
+      return;
+    }
     haptic(25);
     add(topCard.dish.id);
     toast(`已加入 · ${topCard.dish.name}`);
@@ -485,7 +491,7 @@ export function DrawView() {
   return (
     <div
       data-draw-page
-      className="flex h-[calc(100dvh-3.5rem-2.35rem-env(safe-area-inset-bottom))] min-h-[460px] flex-col overflow-x-clip px-5 pt-1.5"
+      className="flex min-h-[480px] flex-1 flex-col overflow-x-clip px-5 pt-1.5"
     >
       {/* 顶栏已撤掉：上方仅保留居中「下拉看看咱们家」，直接进入分类筛选 */}
       <div className="no-scrollbar -mx-5 flex shrink-0 gap-2 overflow-x-auto px-5 pb-2.5">
@@ -506,15 +512,15 @@ export function DrawView() {
         ))}
       </div>
 
-      {/* 三层景深卡堆舞台：自适应剩余高度，与底栏按钮严格分离不重叠 */}
-      <div className="relative isolate flex min-h-0 flex-1 flex-col justify-center py-1">
+      {/* 三层景深卡堆舞台：自适应撑满全部剩余高度，杜绝底部大留白且绝不遮挡按钮 */}
+      <div className="relative isolate flex min-h-[300px] flex-1 flex-col py-1">
         {cards.length === 0 ? (
           <div className="flex flex-1 items-center justify-center text-center">
             <p className="font-display text-[15px] text-ink-3">这个分类暂时没有可抽的菜</p>
           </div>
         ) : (
           <div
-            className="relative mx-auto min-h-0 w-full flex-1 max-h-[560px]"
+            className="relative mx-auto min-h-0 w-full flex-1"
             style={{ overscrollBehaviorX: "none" }}
           >
             <AnimatePresence initial={false} custom={{ dir: exitDir, reduced }}>
@@ -538,8 +544,8 @@ export function DrawView() {
         )}
       </div>
 
-      {/* 底部操作条：文档流固定占位，完整露出不被卡片遮挡 */}
-      <div className="relative z-20 flex shrink-0 gap-2.5 pt-2 pb-3">
+      {/* 底部操作条：紧贴底部导航上方，完整露出不留大片空白 */}
+      <div className="relative z-20 flex shrink-0 gap-2.5 pt-2.5 pb-3">
         <button
           type="button"
           onClick={() => handleSwipe("right")}
@@ -553,10 +559,15 @@ export function DrawView() {
           type="button"
           onClick={onAdd}
           disabled={!topCard}
-          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-accent py-3.5 text-[14px] font-medium tracking-wide text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40"
+          className={cn(
+            "flex flex-1 items-center justify-center gap-2 rounded-full py-3.5 text-[14px] font-medium tracking-wide shadow-sm transition active:scale-[0.98] disabled:opacity-40",
+            iAmCook
+              ? "border border-line bg-paper-2 text-ink-3"
+              : "bg-accent text-white",
+          )}
         >
           <Plus size={16} weight="bold" />
-          加入点菜单
+          {iAmCook ? `由 ${eater.name} 点菜` : "加入点菜单"}
         </button>
       </div>
     </div>

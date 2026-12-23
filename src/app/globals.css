@@ -47,8 +47,9 @@
     background: var(--color-paper-2);
     /* 桌面宽屏预留滚动条槽位防居中抖动；手机宽度下取消避免右侧出现深色空条 */
     scrollbar-gutter: stable;
-    /* 禁止水平滑动触发浏览器前进/后退历史手势导航 */
+    /* 禁止水平滑动触发历史导航 & 禁止顶部下拉触发浏览器原生下拉刷新 */
     overscroll-behavior-x: none;
+    overscroll-behavior-y: none;
   }
 
   @media (max-width: 560px) {

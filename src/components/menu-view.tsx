@@ -211,12 +211,59 @@ export function MenuView() {
 
   return (
     <div className="relative">
+      {/* ── 顶部全宽功能栏：新增菜品（左）+ 搜索（中）+ 榜单（右）一排撑满整行 ── */}
+      <div
+        ref={headerRef}
+        data-menu-toolbar
+        className="sticky top-0 z-20 flex w-full items-center gap-2 bg-paper/95 px-3 py-2.5 backdrop-blur-lg hairline-b"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            haptic(6);
+            setAdding(true);
+          }}
+          className="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-accent/60 bg-accent-soft/30 px-2.5 py-2 text-[12px] font-medium whitespace-nowrap text-accent transition active:scale-95"
+        >
+          <Plus size={13} weight="bold" />
+          <span>新增菜品</span>
+        </button>
+
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-line bg-card px-3 py-2">
+          <MagnifyingGlass size={14} className="shrink-0 text-ink-3" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="搜菜名、首字母、食材"
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
+          />
+          {q && (
+            <button type="button" onClick={() => setQ("")} aria-label="清空">
+              <X size={13} className="text-ink-3" />
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            haptic(6);
+            openBoard();
+          }}
+          aria-label="排行榜"
+          className="flex shrink-0 items-center gap-1 rounded-full border border-line bg-card px-2.5 py-2 text-[12px] font-medium whitespace-nowrap text-ink-2 transition active:scale-95"
+        >
+          <Trophy size={14} className="text-caramel" />
+          <span>榜单</span>
+        </button>
+      </div>
+
+      {/* ── 下方主体：左侧分类栏与右侧菜品目录整体置于顶栏下方 ── */}
       <div className="flex items-start">
-        {/* ── 左侧竖向可折叠分类目录 ───────────────── */}
         <aside
           className={cn(
-            "no-scrollbar sticky top-0 z-20 w-[68px] shrink-0 overflow-y-auto border-r border-line bg-paper-2/40",
-            "h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))]",
+            "no-scrollbar sticky top-[57px] z-10 w-[68px] shrink-0 overflow-y-auto border-r border-line bg-paper-2/40",
+            "h-[calc(100dvh-3.625rem-57px-env(safe-area-inset-bottom,0px))]",
           )}
         >
           <div className="flex flex-col py-2">
@@ -312,56 +359,10 @@ export function MenuView() {
           </div>
         </aside>
 
-        {/* ── 右侧列表 ───────────────────────── */}
-        <div className="min-w-0 flex-1">
-          <div
-            ref={headerRef}
-            className="sticky top-0 z-10 bg-paper/90 px-3 pt-2.5 pb-2.5 backdrop-blur-lg hairline-b"
-          >
-            {/* 搜索框 + 排行榜入口 */}
-            <div className="flex items-center gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-card px-3 py-2">
-                <MagnifyingGlass size={15} className="shrink-0 text-ink-3" />
-                <input
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  placeholder="搜菜名、首字母、食材"
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3"
-                />
-                {q && (
-                  <button type="button" onClick={() => setQ("")} aria-label="清空">
-                    <X size={14} className="text-ink-3" />
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  haptic(6);
-                  openBoard();
-                }}
-                aria-label="排行榜"
-                className="flex shrink-0 items-center gap-1 rounded-full border border-line bg-card px-3 py-2 text-[12px] font-medium text-ink-2 transition active:scale-95"
-              >
-                <Trophy size={14} className="text-caramel" />
-                <span>榜单</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                haptic(6);
-                setAdding(true);
-              }}
-              className="mt-2 flex w-full items-center justify-center gap-1 rounded-full border border-dashed border-accent/55 bg-accent-soft/25 py-2 text-[12.5px] font-medium text-accent transition active:scale-[0.98]"
-            >
-              <Plus size={14} weight="bold" /> 新增菜品
-            </button>
-          </div>
-
+        {/* ── 右侧列表：顶部略留呼吸间距 ───────────────────────── */}
+        <div className="min-w-0 flex-1 pt-1.5">
           {searching ? (
-            <div className="px-3 pt-3 pb-8">
+            <div className="px-3 pt-2 pb-8">
               <p className="mb-2.5 text-[11px] text-ink-3">
                 找到 <span className="tabular-nums text-ink">{results.length}</span> 道
               </p>

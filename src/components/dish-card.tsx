@@ -43,9 +43,11 @@ export function DishCard({ dish, priority }: { dish: Dish; priority?: boolean })
           </p>
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between">
+        <div className="mt-1.5 flex items-center justify-between gap-2">
           <Meta dish={dish} />
-          <DishAction dish={dish} />
+          <div className="shrink-0">
+            <DishAction dish={dish} />
+          </div>
         </div>
       </div>
     </div>

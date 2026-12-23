@@ -3,6 +3,7 @@
 import { Minus, Plus } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import type { Dish } from "@/data/types";
+import { useDuoPeople } from "@/lib/duo-store";
 import { useCart } from "@/lib/store";
 import { useConfirm } from "@/lib/confirm-store";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,7 @@ export function AddButton({
   confirmRemove?: boolean;
 }) {
   const confirm = useConfirm((s) => s.confirm);
+  const { iAmCook, eater } = useDuoPeople();
   const qty = useCart((s) => s.items.find((i) => i.dishId === dish.id)?.qty ?? 0);
   const add = useCart((s) => s.add);
   const setQty = useCart((s) => s.setQty);
@@ -28,6 +30,11 @@ export function AddButton({
   const onAdd = useGuard((e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (iAmCook) {
+      haptic(6);
+      toast(`当前你是做饭身份，由 ${eater.name} 点菜；下拉「咱们家」可切换「我来点菜」`);
+      return;
+    }
     haptic();
     add(dish.id);
     if (qty === 0) toast(`已加入 · ${dish.name}`);
@@ -36,6 +43,11 @@ export function AddButton({
   const onSub = useGuard((e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (iAmCook) {
+      haptic(6);
+      toast(`当前你是做饭身份，由 ${eater.name} 点菜；下拉「咱们家」可切换「我来点菜」`);
+      return;
+    }
     if (confirmRemove && qty === 1) {
       confirm({
         title: `从点菜单移除\n「${dish.name}」？`,
@@ -53,6 +65,7 @@ export function AddButton({
     <div
       className={cn(
         "flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent-soft px-1 py-0.5",
+        iAmCook && "opacity-60",
         className,
       )}
     >

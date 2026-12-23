@@ -50,7 +50,7 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
   const deduct = useDuo((s) => s.deductInventory);
   const notify = useDuo((s) => s.notify);
   useDuo((s) => s.customDishes);
-  const { me, partner, cook, eater } = useDuoPeople();
+  const { me, partner, cook, eater, iAmCook } = useDuoPeople();
   const setActiveTab = useTabs((s) => s.setActiveTab);
 
   // 记录库存不足的餐次与缺口提示，方便补齐库存后一键重试
@@ -89,6 +89,10 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
   };
 
   const advance = (meal: Meal, dishId: string, dishName: string, status: CookStatus) => {
+    if (!iAmCook) {
+      toast(`当前你是点菜人，仅 ${cook.name}（做饭）可操作出餐进度`);
+      return;
+    }
     haptic(10);
     setCookStatus(meal.id, dishId, status, me.name);
     // 通知点菜的人（如果点菜人正好是当前设备，则通知对方）
@@ -140,6 +144,14 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
       <div className="flex items-center gap-2">
         <ChefHat size={17} className="text-accent" />
         <h2 className="font-display text-[15px] tracking-wider text-ink">出餐进度</h2>
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
+            iAmCook ? "bg-accent-soft text-accent" : "bg-paper-2 text-ink-3",
+          )}
+        >
+          {iAmCook ? "由你做饭" : "点菜视角"}
+        </span>
         <span className="truncate text-[11px] text-ink-3">
           {eater.name} 点菜 · {cook.name} 做饭
         </span>
@@ -147,6 +159,11 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
           {totalServed}/{totalItems}
         </span>
       </div>
+      {!iAmCook && (
+        <p className="mt-2 rounded-lg bg-paper-2/70 px-2.5 py-1.5 text-[11px] text-ink-3">
+          当前你是点菜身份，仅做饭人（{cook.name}）可推进做菜进度；如需切换请下拉「咱们家」
+        </p>
+      )}
 
       <div className="mt-2.5 space-y-3">
         {meals.map((meal) => {
@@ -196,21 +213,23 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
                     库存不足，整单未扣减：
                   </p>
                   <p className="mt-0.5 leading-relaxed">{missing.join("；")}</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = tryDeduct(meal);
-                      toast(
-                        res.ok
-                          ? "已按用量扣减库存"
-                          : `仍缺少 ${res.missing.length} 项：${res.missing[0]}`,
-                      );
-                    }}
-                    className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-chili px-2.5 py-1 text-[11px] font-medium text-white active:scale-95"
-                  >
-                    <ArrowCounterClockwise size={11} weight="bold" />
-                    补齐后重新扣减
-                  </button>
+                  {iAmCook && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = tryDeduct(meal);
+                        toast(
+                          res.ok
+                            ? "已按用量扣减库存"
+                            : `仍缺少 ${res.missing.length} 项：${res.missing[0]}`,
+                        );
+                      }}
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-chili px-2.5 py-1 text-[11px] font-medium text-white active:scale-95"
+                    >
+                      <ArrowCounterClockwise size={11} weight="bold" />
+                      补齐后重新扣减
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -258,28 +277,29 @@ export function DuoCookBoard({ meals }: { meals: Meal[] }) {
                       >
                         {STATUS_TEXT[status]}
                       </span>
-                      {next ? (
-                        <button
-                          type="button"
-                          onClick={() => advance(meal, dish.id, dish.name, next.to)}
-                          className="flex shrink-0 items-center gap-1 rounded-full bg-accent px-3 py-1.5 text-[12px] font-medium text-white active:scale-95"
-                        >
-                          {next.to === "served" ? (
-                            <Check size={13} weight="bold" />
-                          ) : (
-                            <CookingPot size={13} />
-                          )}
-                          {next.label}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setCookStatus(meal.id, dish.id, "todo", me.name)}
-                          className="shrink-0 text-[11px] text-ink-3 active:opacity-60"
-                        >
-                          撤回
-                        </button>
-                      )}
+                      {iAmCook &&
+                        (next ? (
+                          <button
+                            type="button"
+                            onClick={() => advance(meal, dish.id, dish.name, next.to)}
+                            className="flex shrink-0 items-center gap-1 rounded-full bg-accent px-3 py-1.5 text-[12px] font-medium text-white active:scale-95"
+                          >
+                            {next.to === "served" ? (
+                              <Check size={13} weight="bold" />
+                            ) : (
+                              <CookingPot size={13} />
+                            )}
+                            {next.label}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setCookStatus(meal.id, dish.id, "todo", me.name)}
+                            className="shrink-0 text-[11px] text-ink-3 active:opacity-60"
+                          >
+                            撤回
+                          </button>
+                        ))}
                     </li>
                   );
                 })}

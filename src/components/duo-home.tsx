@@ -58,6 +58,7 @@ export function DuoHome() {
   const [centerOpen, setCenterOpen] = useState(false);
   const [pullHeight, setPullHeight] = useState<number | null>(null);
 
+  const homeWrapRef = useRef<HTMLDivElement>(null);
   const panelInnerRef = useRef<HTMLDivElement>(null);
   const openRef = useRef(open);
   const centerOpenRef = useRef(centerOpen);
@@ -66,13 +67,17 @@ export function DuoHome() {
     centerOpenRef.current = centerOpen;
   }, [open, centerOpen]);
 
-  // 五页通用顶部下拉跟手手势：仅页面在顶部且向下拖时接管，松手按阈值吸附
+  // 五页通用顶部下拉展开 & 上滑收起手势：
+  // - 关闭时仅在页面顶部向下拖才接管，不劫持正常垂直滚动
+  // - 展开时在「咱们家」面板任意位置（含手柄）或页面靠顶区向上滑均可跟手收起，松手吸附，且留在当前页绝不跳页
   useEffect(() => {
     let startX = 0;
     let startY = 0;
+    let startTime = 0;
     let locked: "pull" | "ignore" | null = null;
     let baseH = 0;
     let lastPull = 0;
+    let lastDy = 0;
 
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || centerOpenRef.current || isIgnoredTarget(e.target)) {
@@ -80,19 +85,27 @@ export function DuoHome() {
         return;
       }
       const isOpen = openRef.current;
-      // 关闭时必须在顶部才能下拉；展开时允许在顶部上滑收起
+      const inHome = !!(
+        homeWrapRef.current &&
+        e.target instanceof Node &&
+        homeWrapRef.current.contains(e.target)
+      );
+
+      // 关闭时必须在顶部才能下拉；展开时在「咱们家」面板内部随时可上滑收起，或在顶部附近也可上滑收起
       if (!isOpen && !isAtScrollTop(e.target)) {
         locked = "ignore";
         return;
       }
-      if (isOpen && window.scrollY > 2) {
+      if (isOpen && !inHome && window.scrollY > 80) {
         locked = "ignore";
         return;
       }
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
+      startTime = Date.now();
       baseH = panelInnerRef.current?.scrollHeight || 460;
       lastPull = isOpen ? baseH : 0;
+      lastDy = 0;
       locked = null;
     };
 
@@ -103,7 +116,7 @@ export function DuoHome() {
       const isOpen = openRef.current;
 
       if (locked === null) {
-        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
         // 水平手势或方向不符（关闭时上滑 = 正常页面滚动）全部放行，不劫持滚动
         if (Math.abs(dx) * 1.15 >= Math.abs(dy)) {
           locked = "ignore";
@@ -121,7 +134,8 @@ export function DuoHome() {
       }
 
       if (locked === "pull") {
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
+        lastDy = dy;
         const next = isOpen
           ? Math.max(0, Math.min(baseH, baseH + dy))
           : Math.max(0, Math.min(baseH, dy * 0.92));
@@ -133,8 +147,16 @@ export function DuoHome() {
     const onEnd = () => {
       if (locked === "pull") {
         const isOpen = openRef.current;
-        const threshold = isOpen ? baseH - 72 : Math.min(100, baseH * 0.24);
-        const nextOpen = lastPull > threshold;
+        const dt = Date.now() - startTime;
+        let nextOpen: boolean;
+        if (isOpen) {
+          // 向上拖超 44px 或 350ms 内轻快上甩超 28px 即收起
+          const quickFlickUp = lastDy < -28 && dt < 350;
+          nextOpen = !quickFlickUp && lastPull > baseH - 44;
+        } else {
+          const quickFlickDown = lastDy > 40 && dt < 350;
+          nextOpen = quickFlickDown || lastPull > Math.min(88, baseH * 0.22);
+        }
         if (nextOpen !== isOpen) haptic(8);
         setOpen(nextOpen);
         setPullHeight(null);
@@ -157,11 +179,11 @@ export function DuoHome() {
   const dragging = pullHeight !== null;
 
   return (
-    <div className="relative z-30">
+    <div ref={homeWrapRef} className="relative z-30 shrink-0">
       {myId === null && <IdentityPicker />}
       <NotificationBanners onOpenCenter={() => setCenterOpen(true)} />
 
-      {/* 顶部居中下拉手柄 */}
+      {/* 顶部居中下拉 / 收起手柄 */}
       <button
         type="button"
         aria-expanded={open}
@@ -169,13 +191,16 @@ export function DuoHome() {
           haptic(6);
           setOpen((v) => !v);
         }}
+        style={{ touchAction: open ? "none" : undefined }}
         className="flex w-full flex-col items-center gap-0.5 pt-2 pb-1 text-ink-3 active:opacity-70"
       >
         <span className="h-1 w-10 rounded-full bg-line-2" />
-        <span className="text-[10px] tracking-[0.22em]">{open ? "收起咱们家" : "下拉看看咱们家"}</span>
+        <span className="text-[10px] tracking-[0.22em]">
+          {open ? "上滑或点此收起咱们家" : "下拉看看咱们家"}
+        </span>
       </button>
 
-      {/* 跟手展开 / 松手平滑吸附的「咱们家」面板 */}
+      {/* 跟手展开 / 上滑收起、松手平滑吸附的「咱们家」面板 */}
       <div
         className={cn(
           "overflow-hidden",
@@ -184,7 +209,10 @@ export function DuoHome() {
             : "grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
           !dragging && (open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"),
         )}
-        style={dragging ? { height: `${pullHeight}px` } : undefined}
+        style={{
+          ...(dragging ? { height: `${pullHeight}px` } : {}),
+          touchAction: open ? "none" : undefined,
+        }}
       >
         <div ref={panelInnerRef} className="min-h-0 overflow-hidden">
           <HomePanel
@@ -275,7 +303,6 @@ function HomePanel({
   const cookMarks = useDuo((s) => s.cookMarks);
   const notifications = useDuo((s) => s.notifications);
   const { upcoming } = useMealsSplit();
-  const setActiveTab = useTabs((s) => s.setActiveTab);
   const doLogout = useAuth((s) => s.logout);
   const confirm = useConfirm((s) => s.confirm);
 
@@ -310,7 +337,7 @@ function HomePanel({
         ? `好，${me.name} 做饭，${partner.name} 点菜`
         : `好，${me.name} 点菜，${partner.name} 做饭`,
     );
-    setActiveTab(job === "cook" ? "prep" : "draw");
+    // 留在拉下「咱们家」时所在的当前页，不强行跳回抽菜页
     onClose();
   };
 
