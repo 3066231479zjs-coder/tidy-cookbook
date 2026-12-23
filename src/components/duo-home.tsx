@@ -449,53 +449,78 @@ function HomePanel({
               </div>
             )}
 
-            {/* 3. 锅铲动态翻炒 + 蓝火脉动 + 锅内热气（对齐男生右手 20.4%/47% 与炒锅 17.6%/56%） */}
+            {/* 3. 锅铲动态翻炒 + 蓝火脉动 + 锅内热气（基于原图精确像素坐标对齐，并裁切在锅内沿以上防穿模） */}
             {isCookingNow && (
               <>
-                {/* 锅底燃气蓝火脉动 */}
+                {/* 锅底燃气蓝火脉动（精确对齐 x=15.9..20.5%, y=59.0..61.4%） */}
                 <div
                   aria-hidden
-                  className="duo-flame pointer-events-none absolute top-[58.8%] left-[15.2%] h-[3.2%] w-[6.2%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(82,175,255,0.95),rgba(46,120,245,0.55)_55%,transparent_80%)] blur-[1px]"
+                  className="duo-flame pointer-events-none absolute top-[59.0%] left-[15.8%] h-[2.6%] w-[4.8%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(82,175,255,0.9),rgba(46,120,245,0.45)_55%,transparent_80%)] blur-[1px]"
                 />
-                {/* 动态翻炒锅铲：锚定在男生右手位置，绕手腕往复翻炒 */}
+                {/* 动态翻炒锅铲：外层 SVG 覆盖 x=14.5..22.5%, y=48.0..58.2%，内含锅内防穿模裁切，木柄从指尖下方伸出绕握点往复翻炒 */}
                 <svg
-                  viewBox="0 0 44 48"
+                  viewBox="0 0 92 88"
                   aria-hidden
-                  className="duo-spatula pointer-events-none absolute top-[45.2%] left-[15.4%] h-[13.5%] w-[10.5%] drop-shadow-[0_1px_1px_rgba(0,0,0,0.22)]"
+                  className="pointer-events-none absolute top-[48.0%] left-[14.5%] h-[10.2%] w-[8.0%] overflow-visible"
                 >
-                  {/* 木柄 */}
-                  <path
-                    d="M36 5 L27 16"
-                    stroke="#6f4b2b"
-                    strokeWidth="4.2"
-                    strokeLinecap="round"
-                  />
-                  {/* 金属连杆 */}
-                  <path
-                    d="M27 16 L17 29"
-                    stroke="#7f8891"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                  />
-                  {/* 镂空锅铲头 */}
-                  <path
-                    d="M17 28 L8 36 C6.5 37.5 7.5 40.5 10.5 41.5 L15.5 43 C17.8 43.7 20 42.5 21 40.5 L24 32 Z"
-                    fill="#cfd6dc"
-                    stroke="#4b535a"
-                    strokeWidth="1.5"
-                    strokeLinejoin="round"
-                  />
-                  <line x1="12" y1="36.5" x2="17" y2="33" stroke="#5d666e" strokeWidth="1.1" strokeLinecap="round" />
-                  <line x1="14.5" y1="39" x2="19.5" y2="35.5" stroke="#5d666e" strokeWidth="1.1" strokeLinecap="round" />
+                  <defs>
+                    {/* 锅沿内侧防穿模裁切：上方开放给手部，底部严格截在锅前黑沿内侧（y<=80） */}
+                    <clipPath id="duo-wok-inner-clip">
+                      <path d="M0 0 H92 V68 Q68 82 42 82 Q16 82 0 68 Z" />
+                    </clipPath>
+                  </defs>
+                  <g clipPath="url(#duo-wok-inner-clip)">
+                    {/* 以指尖握点 (72, 19.5) 为局部原点 (0, 0)，任何浏览器都严格绕指尖转动且绝不脱离手掌 */}
+                    <g transform="translate(72 19.5)">
+                      <g className="duo-spatula">
+                        {/* 木柄仅从指尖下方 (0, 0) 伸出，不压手腕和袖口 */}
+                        <path
+                          d="M0 0 L-10 15"
+                          stroke="#3d2b1d"
+                          strokeWidth="5.4"
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d="M0 0 L-10 15"
+                          stroke="#755032"
+                          strokeWidth="3.6"
+                          strokeLinecap="round"
+                        />
+                        {/* 金属连杆 */}
+                        <path
+                          d="M-10 15 L-22 33.5"
+                          stroke="#463b33"
+                          strokeWidth="3.1"
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d="M-10 15 L-22 33.5"
+                          stroke="#9ea5ab"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                        />
+                        {/* 修长手绘金属锅铲头：完全落在锅内菜肴中，绝不越过锅前黑边 */}
+                        <path
+                          d="M-22 32.5 L-33 43 C-34.5 44.5 -33.8 47.7 -31.4 49 L-26.2 51.3 C-23.8 52.3 -21.4 51.1 -20.4 48.9 L-16.8 37 Z"
+                          fill="#bfc6cc"
+                          stroke="#463b33"
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
+                        />
+                        <line x1="-29" y1="44" x2="-23.5" y2="39.5" stroke="#5c534b" strokeWidth="1.2" strokeLinecap="round" />
+                        <line x1="-26" y1="46.7" x2="-20.8" y2="42.3" stroke="#5c534b" strokeWidth="1.2" strokeLinecap="round" />
+                      </g>
+                    </g>
+                  </g>
                 </svg>
                 {/* 锅面翻炒小热气星点 */}
                 <span
                   aria-hidden
-                  className="duo-sizzle pointer-events-none absolute top-[51%] left-[16.5%] size-1.5 rounded-full bg-[#ffe4a0]/90"
+                  className="duo-sizzle pointer-events-none absolute top-[52%] left-[16.8%] size-1.5 rounded-full bg-[#ffe4a0]/90"
                 />
                 <span
                   aria-hidden
-                  className="duo-sizzle pointer-events-none absolute top-[50%] left-[20%] size-1 rounded-full bg-white/85"
+                  className="duo-sizzle pointer-events-none absolute top-[51%] left-[19.8%] size-1 rounded-full bg-white/85"
                   style={{ animationDelay: "0.55s" }}
                 />
               </>

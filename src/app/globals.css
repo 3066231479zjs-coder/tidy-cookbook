@@ -182,7 +182,7 @@
 /* ── 双人版：咱们家双场景动效（厨房翻炒/热气/炉火 + 客厅电视柔光/猫打盹） ── */
 @keyframes duo-steam { 0%{transform:translateY(8px) scaleX(.85) scaleY(.7);opacity:0} 35%{opacity:.92} 70%{transform:translate(-3px,-14px) scaleX(1.1) scaleY(1.08);opacity:.65} 100%{transform:translate(3px,-28px) scaleX(1.25) scaleY(1.25);opacity:0} }
 @keyframes duo-steam-idle { 0%{transform:translateY(4px) scaleY(.65);opacity:0} 45%{opacity:.42} 100%{transform:translateY(-14px) scaleY(1);opacity:0} }
-@keyframes duo-spatula { 0%,100%{transform:rotate(-11deg) translate(0px,0px)} 32%{transform:rotate(14deg) translate(-2.5px,2px)} 58%{transform:rotate(-5deg) translate(1px,-2.5px)} 80%{transform:rotate(10deg) translate(-1.5px,1px)} }
+@keyframes duo-spatula { 0%,100%{transform:rotate(-7deg)} 35%{transform:rotate(7deg)} 65%{transform:rotate(-3deg)} 85%{transform:rotate(5deg)} }
 @keyframes duo-flame { 0%,100%{transform:scaleX(.92) scaleY(.88);opacity:.68} 50%{transform:scaleX(1.1) scaleY(1.18);opacity:1} }
 @keyframes duo-sizzle { 0%{transform:translate(0,4px) scale(.6);opacity:0} 40%{opacity:.95} 100%{transform:translate(4px,-14px) scale(1.15);opacity:0} }
 @keyframes duo-tv-glow { 0%,100%{opacity:.36} 35%{opacity:.68} 68%{opacity:.48} 85%{opacity:.76} }
@@ -192,7 +192,7 @@
 @keyframes duo-sun { 0%,100%{opacity:.22;transform:rotate(0deg)} 50%{opacity:.42;transform:rotate(2deg)} }
 .duo-steam{animation:duo-steam 1.85s ease-in-out infinite}
 .duo-steam-idle{animation:duo-steam-idle 3.2s ease-in-out infinite}
-.duo-spatula{animation:duo-spatula 1.25s ease-in-out infinite;transform-origin:78% 14%}
+.duo-spatula{animation:duo-spatula 1.35s ease-in-out infinite;transform-origin:0 0}
 .duo-flame{animation:duo-flame .75s ease-in-out infinite;transform-origin:50% 80%}
 .duo-sizzle{animation:duo-sizzle 1.35s ease-out infinite}
 .duo-tv-glow{animation:duo-tv-glow 3.4s ease-in-out infinite}
